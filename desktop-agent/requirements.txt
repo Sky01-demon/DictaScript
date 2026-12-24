@@ -1,0 +1,19 @@
+# desktop-agent 依赖（2026-12-17 晚：默认 WebView2 现代浮窗）
+# - Pillow：截图/JPEG
+# - pywebview 6.2.1：WebView2 浮窗（另需 Windows 自带 Edge WebView2 Runtime；
+#   在项目 venv 中会带入 pythonnet / clr_loader / bottle / proxy_tools 等）
+# - Tkinter：Python 自带，仅旧 --legacy-ui 备用浮条需要
+# - 复用 ..\src-python\rpa_backend 的 desktop_ops / procops（仓库内）
+# 默认视觉路线走 Free-RPA 现有云端 AI 配置（%APPDATA%\free-rpa\ai-config.json，无需在本项目另存密钥）；
+# 可选本地 VLM（Ollama / LM Studio / llama.cpp 等）需用户自行运行，且只允许 loopback。
+pillow>=10
+pywebview>=6.2.1
+# r15 本机高精度语音（默认 route=sensevoice，完全离线）：
+# - sherpa-onnx 2.0.4: SenseVoiceSmall int8 ONNX + Silero VAD 运行时
+# - sounddevice 0.5.6: PortAudio 低延迟麦克风输入（自带 libportaudio64bit.dll）
+# - webrtcvad-wheels: SILERO 模型不可用时的轻量 VAD 兜底（MIT）
+# - numpy: 16-bit PCM 重采样/转 float32；打包不能再 exclude numpy
+sherpa-onnx==2.0.4
+sounddevice==0.5.6
+webrtcvad-wheels==2.0.14.post1
+numpy>=2,<3

@@ -1,0 +1,8 @@
+# Optional OCR add-on for Free-RPA (NOT bundled in the default installer).
+# Installed into %APPDATA%\free-rpa\python-modules by install_optional_ocr.ps1.
+# Must match the bundled Python 3.12 ABI.
+ddddocr==1.6.1
+onnxruntime==1.20.1
+opencv-python==5.1.0.95
+numpy==2.5.5
+Pillow==13.0.0

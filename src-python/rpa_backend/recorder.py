@@ -1,0 +1,381 @@
+"""桌面操作录制：全局记录鼠标点击、滚轮、键盘输入，并附带当时的窗口上下文。
+
+返回两类数据：
+- events：原始事件（时间戳、键/坐标、窗口），便于回放或二次分析；
+- steps：归并后的操作步骤（点击 / 滚动 / 连续文本 / 快捷键 / 单键），便于映射成 RPA 流程。
+"""
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any
+import ctypes
+
+from pynput import keyboard, mouse
+
+from . import windows as win
+
+_MAX_EVENTS = 5000
+_TYPING_GAP_MS = 800
+
+
+def _os_modifiers() -> set[str]:
+    """用 GetAsyncKeyState 兜底读取当前修饰键状态。
+
+    pynput 的修饰键回调是异步派发的，高负载时可能晚于组合键里的字母到达；
+    如果只信回调维护的 _mods，就会把 Ctrl+C 记成「控制字符」而不是快捷键。
+    事件到达瞬间直接问一次 OS 键状态，最可靠。
+    """
+    out: set[str] = set()
+    try:
+        u = ctypes.windll.user32
+        if u.GetAsyncKeyState(0x11) & 0x8000:
+            out.add(_CTRL)
+        if u.GetAsyncKeyState(0x10) & 0x8000:
+            out.add(_SHIFT)
+        if u.GetAsyncKeyState(0x12) & 0x8000:
+            out.add(_ALT)
+        if (u.GetAsyncKeyState(0x5B) & 0x8000) or (u.GetAsyncKeyState(0x5C) & 0x8000):
+            out.add(_WIN)
+    except Exception:
+        pass
+    return out
+
+_SHIFT = "shift"
+_CTRL = "ctrl"
+_ALT = "alt"
+_WIN = "win"
+
+_MODIFIER_KEYS = {
+    keyboard.Key.shift: _SHIFT,
+    keyboard.Key.shift_l: _SHIFT,
+    keyboard.Key.shift_r: _SHIFT,
+    keyboard.Key.ctrl: _CTRL,
+    keyboard.Key.ctrl_l: _CTRL,
+    keyboard.Key.ctrl_r: _CTRL,
+    keyboard.Key.alt: _ALT,
+    keyboard.Key.alt_l: _ALT,
+    keyboard.Key.alt_r: _ALT,
+    keyboard.Key.alt_gr: _ALT,
+    keyboard.Key.cmd: _WIN,
+    keyboard.Key.cmd_l: _WIN,
+    keyboard.Key.cmd_r: _WIN,
+}
+
+_SPECIAL_KEYS = {
+    keyboard.Key.space: "space",
+    keyboard.Key.enter: "enter",
+    keyboard.Key.tab: "tab",
+    keyboard.Key.backspace: "backspace",
+    keyboard.Key.delete: "delete",
+    keyboard.Key.esc: "esc",
+    keyboard.Key.up: "up",
+    keyboard.Key.down: "down",
+    keyboard.Key.left: "left",
+    keyboard.Key.right: "right",
+    keyboard.Key.home: "home",
+    keyboard.Key.end: "end",
+    keyboard.Key.page_up: "page_up",
+    keyboard.Key.page_down: "page_down",
+    keyboard.Key.insert: "insert",
+    keyboard.Key.print_screen: "print_screen",
+    keyboard.Key.caps_lock: "caps_lock",
+}
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._events: list[dict] = []
+        self._steps: list[dict] = []
+        self._recording = False
+        self._started_at = 0.0
+        self._mouse_listener = None
+        self._keyboard_listener = None
+        self._mods: set[str] = set()
+        self._window_cache: tuple[float, dict | None] = (0.0, None)
+        self._truncated = False
+        self._include_mouse = True
+        self._include_keyboard = True
+        self._include_scroll = True
+
+    # ---------- 状态 ----------
+    def status(self) -> dict:
+        with self._lock:
+            return {
+                "recording": self._recording,
+                "eventCount": len(self._events),
+                "stepCount": len(self._steps),
+                "elapsedMs": int((time.time() - self._started_at) * 1000) if self._recording else 0,
+                "truncated": self._truncated,
+                "modifiers": sorted(self._mods),
+            }
+
+    def _window_context(self, fresh: bool = False) -> dict | None:
+        now = time.time()
+        if not fresh and now - self._window_cache[0] < 0.4 and self._window_cache[1] is not None:
+            return self._window_cache[1]
+        try:
+            info = win.active_window()
+            ctx = None
+            if info:
+                ctx = {
+                    "hwnd": int(info["hwnd"]),
+                    "title": info.get("title", ""),
+                    "processName": info.get("processName", ""),
+                    "className": info.get("className", ""),
+                }
+            self._window_cache = (now, ctx)
+            return ctx
+        except Exception:
+            return None
+
+    def _push(self, event: dict) -> None:
+        with self._lock:
+            if len(self._events) >= _MAX_EVENTS:
+                self._truncated = True
+                return
+            self._events.append(event)
+
+    # ---------- 启动 / 停止 ----------
+    def start(self, include_mouse: bool = True, include_keyboard: bool = True, include_scroll: bool = True) -> dict:
+        if self._recording:
+            raise RuntimeError("已经在录制中")
+        self._events = []
+        self._steps = []
+        self._mods = set()
+        self._window_cache = (0.0, None)
+        self._truncated = False
+        self._include_mouse = bool(include_mouse)
+        self._include_keyboard = bool(include_keyboard)
+        self._include_scroll = bool(include_scroll)
+        self._started_at = time.time()
+        self._recording = True
+        if self._include_mouse or self._include_scroll:
+            self._mouse_listener = mouse.Listener(on_click=self._on_click, on_scroll=self._on_scroll)
+            self._mouse_listener.start()
+        if self._include_keyboard:
+            self._keyboard_listener = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
+            self._keyboard_listener.start()
+        return self.status()
+
+    def stop(self) -> dict:
+        if not self._recording:
+            return {"recording": False, "events": [], "steps": [], "eventCount": 0, "stepCount": 0, "elapsedMs": 0}
+        self._recording = False
+        for listener in (self._mouse_listener, self._keyboard_listener):
+            try:
+                if listener is not None:
+                    listener.stop()
+            except Exception:
+                pass
+        for listener in (self._mouse_listener, self._keyboard_listener):
+            try:
+                if listener is not None:
+                    listener.join(timeout=1.0)
+            except Exception:
+                pass
+        self._mouse_listener = None
+        self._keyboard_listener = None
+        elapsed = int((time.time() - self._started_at) * 1000)
+        with self._lock:
+            events = list(self._events)
+            self._steps = build_steps(events)
+            steps = list(self._steps)
+            truncated = self._truncated
+        return {
+            "recording": False,
+            "events": events,
+            "steps": steps,
+            "eventCount": len(events),
+            "stepCount": len(steps),
+            "elapsedMs": elapsed,
+            "truncated": truncated,
+        }
+
+    def clear(self) -> dict:
+        with self._lock:
+            self._events = []
+            self._steps = []
+            self._truncated = False
+        return self.status()
+
+    # ---------- 事件回调 ----------
+    def _ts(self) -> int:
+        return int((time.time() - self._started_at) * 1000)
+
+    def _on_click(self, x, y, button, pressed) -> None:
+        if not self._recording or not self._include_mouse or not pressed:
+            return
+        btn = "left" if button == mouse.Button.left else "right" if button == mouse.Button.right else "middle"
+        self._push(
+            {
+                "kind": "click",
+                "ts": self._ts(),
+                "x": int(x),
+                "y": int(y),
+                "button": btn,
+                # 点击会切换前台窗口：必须实时取，不能吃 0.4 秒缓存（否则刚切窗口的第一次点击会被记到旧窗口）
+                "window": self._window_context(fresh=True),
+            }
+        )
+
+    def _on_scroll(self, x, y, dx, dy) -> None:
+        if not self._recording or not self._include_scroll:
+            return
+        self._push(
+            {
+                "kind": "scroll",
+                "ts": self._ts(),
+                "x": int(x),
+                "y": int(y),
+                "dx": int(dx),
+                "dy": int(dy),
+                "window": self._window_context(fresh=True),
+            }
+        )
+
+    def _on_press(self, key) -> None:
+        if not self._recording or not self._include_keyboard:
+            return
+        if key in _MODIFIER_KEYS:
+            self._mods.add(_MODIFIER_KEYS[key])
+            return
+        name = _SPECIAL_KEYS.get(key)
+        char = getattr(key, "char", None)
+        vk = getattr(key, "vk", None)
+        if name is None and char is None:
+            # 未知特殊键：用 pynput 名字
+            name = str(key).replace("Key.", "")
+        mods = sorted(set(self._mods) | _os_modifiers())
+        # Ctrl/Alt/Win + 普通键：pynput 对控制组合键给出的 char 是不可打印控制字符（如 Ctrl+C → '\x03'），
+        # 这种要按 vk 还原成字母记成快捷键，而不是丢掉。
+        if mods and name is None and (char is None or ord(char) < 32):
+            if isinstance(vk, int) and 32 < vk < 127:
+                char = chr(vk).lower()
+            else:
+                char = None
+        if char is not None:
+            # 控制字符（Ctrl+A 等）不按可打印文本记
+            if ord(char) < 32:
+                char = None
+                name = name or "ctrl_char"
+        if char is not None and mods:
+            self._push(
+                {
+                    "kind": "hotkey",
+                    "ts": self._ts(),
+                    "keys": "+".join(mods + [char.lower()]),
+                    "window": self._window_context(),
+                }
+            )
+        elif char is not None:
+            self._push({"kind": "char", "ts": self._ts(), "char": char, "window": self._window_context()})
+        else:
+            self._push(
+                {
+                    "kind": "key",
+                    "ts": self._ts(),
+                    "key": name or "unknown",
+                    "mods": mods,
+                    "window": self._window_context(),
+                }
+            )
+
+    def _on_release(self, key) -> None:
+        if not self._recording:
+            return
+        if key in _MODIFIER_KEYS:
+            self._mods.discard(_MODIFIER_KEYS[key])
+
+
+def _short_window(window: dict | None) -> dict:
+    if not window:
+        return {}
+    return {
+        "hwnd": window.get("hwnd", 0),
+        "title": window.get("title", ""),
+        "processName": window.get("processName", ""),
+    }
+
+
+def build_steps(events: list[dict]) -> list[dict]:
+    """把原始事件归并成操作步骤（连续文字合并为 text，点击/滚动/快捷键各自成步）。"""
+    steps: list[dict] = []
+    text_buf = ""
+    text_start = 0
+    last_ts = 0
+    text_window: dict | None = None
+
+    def flush_text():
+        nonlocal text_buf, text_start, text_window
+        if text_buf:
+            steps.append(
+                {
+                    "kind": "text",
+                    "ts": text_start,
+                    "text": text_buf,
+                    "window": _short_window(text_window),
+                }
+            )
+            text_buf = ""
+            text_start = 0
+            text_window = None
+
+    for ev in events:
+        kind = ev.get("kind")
+        ts = int(ev.get("ts", 0))
+        if kind == "char":
+            ch = ev.get("char", "")
+            if not ch:
+                continue
+            if text_buf and (ts - last_ts > _TYPING_GAP_MS or _short_window(ev.get("window")) != _short_window(text_window)):
+                flush_text()
+            if not text_buf:
+                text_start = ts
+                text_window = ev.get("window")
+                text_buf = ""
+            text_buf += ch
+            last_ts = ts
+            continue
+        flush_text()
+        if kind == "click":
+            steps.append(
+                {
+                    "kind": "click",
+                    "ts": ts,
+                    "x": ev.get("x", 0),
+                    "y": ev.get("y", 0),
+                    "button": ev.get("button", "left"),
+                    "window": _short_window(ev.get("window")),
+                }
+            )
+        elif kind == "scroll":
+            steps.append(
+                {
+                    "kind": "scroll",
+                    "ts": ts,
+                    "x": ev.get("x", 0),
+                    "y": ev.get("y", 0),
+                    "direction": "down" if ev.get("dy", 0) > 0 else "up" if ev.get("dy", 0) < 0 else "right" if ev.get("dx", 0) > 0 else "left",
+                    "amount": max(1, abs(int(ev.get("dy", 0) or ev.get("dx", 0))) // 120 or 1),
+                    "window": _short_window(ev.get("window")),
+                }
+            )
+        elif kind == "hotkey":
+            steps.append({"kind": "hotkey", "ts": ts, "keys": ev.get("keys", ""), "window": _short_window(ev.get("window"))})
+        elif kind == "key":
+            steps.append(
+                {
+                    "kind": "key",
+                    "ts": ts,
+                    "key": ev.get("key", ""),
+                    "mods": ev.get("mods", []),
+                    "window": _short_window(ev.get("window")),
+                }
+            )
+    flush_text()
+    return steps
+
+
+recorder = Recorder()

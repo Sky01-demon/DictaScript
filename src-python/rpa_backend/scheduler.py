@@ -1,0 +1,753 @@
+"""定时任务调度器（替代 Electron 的 scheduler-manager.ts + scheduler-logs.ts）。
+
+架构说明（Next 与 Electron 的差异）：
+- 调度、任务持久化、运行日志归档、失败重试/自动停用都在 Python 后端完成（本文件），
+  文件位置与旧版一致：`%APPDATA%/free-rpa/schedules.json`、`%APPDATA%/free-rpa/schedule-logs/`；
+- 到点触发时，后端把「运行请求」放进事件队列（`scheduler.pollEvents`）；主编辑器窗口里的
+  `SchedulerRunner` 轮询到后，用现有 TypeScript 工作流引擎执行流程，并把日志/结果回写后端
+  （`runSource / runLog / runFinished`）——这样 127 个组件的执行逻辑只需要维护一份。
+- 因此定时任务和旧版一样要求 Free-RPA 保持运行；手动「立即运行」同样走这条链路。
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import random
+import re
+import shutil
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+RUN_LOG_MAX = 50
+HARD_TIMEOUT_SEC = 2 * 60 * 60
+DEFAULT_RETRY_INTERVAL_SECONDS = 30
+
+
+class SchedulerError(Exception):
+    def __init__(self, code: str, message: str, data: Any = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.data = data
+
+
+# ==================== 纯函数（可单测） ====================
+def iso_now(ts: Optional[float] = None) -> str:
+    dt = datetime.fromtimestamp(ts if ts is not None else time.time(), tz=timezone.utc)
+    return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def parse_iso_ts(value: Any) -> Optional[float]:
+    s = str(value or "").strip()
+    if not s:
+        return None
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.astimezone()
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def local_time(iso: str) -> str:
+    ts = parse_iso_ts(iso)
+    if ts is None:
+        return str(iso or "")
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def log_file_name(started_iso: str, attempt: int) -> str:
+    ts = parse_iso_ts(started_iso)
+    if ts is None:
+        stamp = f"unknown-{int(time.time() * 1000)}"
+    else:
+        stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M%S")
+    return f"{stamp}-t{max(1, int(attempt or 1))}.log"
+
+
+def build_log_header(o: dict) -> str:
+    return "\n".join([
+        "==== Free-RPA 定时任务运行日志 ===",
+        f"任务: {o.get('taskName', '')}",
+        f"流程: {o.get('workflowPath', '')}",
+        f"触发: {o.get('trigger', '')}",
+        f"开始: {local_time(o.get('startedAt', ''))}",
+        f"尝试: 第 {o.get('attempt', 1)}/{o.get('totalAttempts', 1)} 次",
+        "====================================",
+        "",
+    ]) + "\n"
+
+
+def build_log_footer(o: dict) -> str:
+    seconds = max(0, round((o.get("durationMs") or 0) / 1000.0, 1))
+    lines = [
+        "------------------------------------",
+        f"结束: {local_time(o.get('endedAt', ''))}",
+        f"耗时: {seconds} 秒",
+        f"结果: {'成功' if o.get('success') else '失败'}" + (f" | {o.get('message')}" if o.get("message") else ""),
+    ]
+    if o.get("follow"):
+        lines.append(f"后续: {o['follow']}")
+    lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def plan_retry(o: dict) -> dict:
+    """与 Electron scheduler-logs.ts 的 planRetry 逐条对齐的重试/停用决策。"""
+    attempt = max(1, int(o.get("attempt") or 1))
+    if o.get("ok"):
+        return {"consecutiveFailures": 0, "nextAttempt": None, "delayMs": 0, "autoDisable": False, "reason": "运行成功"}
+    retry_times = max(0, int(o.get("retryTimes") or 0))
+    total_attempts = retry_times + 1
+    try:
+        interval_seconds = max(1, int(o.get("retryIntervalSeconds") if o.get("retryIntervalSeconds") is not None else DEFAULT_RETRY_INTERVAL_SECONDS))
+    except Exception:
+        interval_seconds = DEFAULT_RETRY_INTERVAL_SECONDS
+    consecutive = max(0, int(o.get("consecutiveFailures") or 0)) + 1
+    if attempt < total_attempts:
+        return {
+            "consecutiveFailures": consecutive,
+            "nextAttempt": attempt + 1,
+            "delayMs": interval_seconds * 1000,
+            "autoDisable": False,
+            "reason": f"第 {attempt}/{total_attempts} 次尝试失败，{interval_seconds} 秒后自动重试",
+        }
+    disable_after = max(0, int(o.get("disableAfterFailures") or 0))
+    if disable_after > 0 and consecutive >= disable_after:
+        return {
+            "consecutiveFailures": consecutive,
+            "nextAttempt": None,
+            "delayMs": 0,
+            "autoDisable": True,
+            "reason": f"已连续失败 {consecutive} 次（达到阈值 {disable_after}），任务已自动停用",
+        }
+    return {
+        "consecutiveFailures": consecutive,
+        "nextAttempt": None,
+        "delayMs": 0,
+        "autoDisable": False,
+        "reason": (f"重试已用尽（共 {total_attempts} 次尝试）" if total_attempts > 1 else ""),
+    }
+
+
+def _add_days_js_weekday(base: datetime, js_dow: int) -> datetime:
+    """JS weekday: 0=周日, 1-6=周一~周六；返回 >= base 的下一个该星期几（当天若已过则下周）。"""
+    target_py = (int(js_dow) - 1) % 7  # 0=Mon..6=Sun
+    days = (target_py - base.weekday()) % 7
+    return base + timedelta(days=days)
+
+
+def _compute_next_fire(task: dict, now_ts: float) -> Optional[tuple[float, bool]]:
+    """返回 (下次触发时间戳, 是否把任务自动停用) ；None = 不调度。"""
+    typ = str(task.get("type") or "daily")
+    now_local = datetime.fromtimestamp(now_ts)
+    if typ in ("daily", "weekly"):
+        m = re.match(r"^(\d{1,2}):(\d{1,2})$", str(task.get("time") or "09:00").strip())
+        if not m:
+            return None
+        hh, mm = min(23, int(m.group(1))), min(59, int(m.group(2)))
+        cand = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if typ == "daily":
+            if cand <= now_local:
+                cand += timedelta(days=1)
+        else:
+            cand = _add_days_js_weekday(cand, int(task.get("weekday") if task.get("weekday") is not None else 1))
+            if cand <= now_local:
+                cand += timedelta(days=7)
+        return cand.timestamp(), False
+    if typ == "interval":
+        try:
+            minutes = max(1, int(task.get("minutes") or 30))
+        except Exception:
+            minutes = 30
+        return now_ts + minutes * 60, False
+    if typ == "once":
+        fire = parse_iso_ts(task.get("fireAt"))
+        if fire is None:
+            return None
+        if fire <= now_ts:
+            task["enabled"] = False
+            task["lastRun"] = {"at": iso_now(now_ts), "success": False, "message": "触发时间已过期，任务自动停用"}
+            return fire, True
+        return fire, False
+    if typ == "cron":
+        expr = str(task.get("cron") or "").strip()
+        if not expr:
+            return None
+        try:
+            from croniter import croniter
+        except Exception:
+            return None
+        try:
+            nxt = croniter(expr, datetime.fromtimestamp(now_ts)).get_next(datetime)
+            return nxt.timestamp(), False
+        except Exception:
+            return None
+    return None
+
+
+# ==================== 调度器 ====================
+class Scheduler:
+    def __init__(
+        self,
+        store_path: Optional[str] = None,
+        logs_root: Optional[str] = None,
+        app_version: str = "0.9.0",
+        notify_enabled: bool = True,
+    ):
+        appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        base = os.path.join(appdata, "free-rpa")
+        self.store_file = store_path or os.path.join(base, "schedules.json")
+        self.logs_root = logs_root or os.path.join(base, "schedule-logs")
+        self.app_version = app_version
+        self.notify_enabled = notify_enabled
+        self.tasks: list[dict] = []
+        self.next_fire: dict[str, float] = {}
+        self.retry_due: dict[str, tuple[float, int, bool]] = {}
+        self.running: set[str] = set()
+        self.sessions: dict[str, dict] = {}
+        self.events: list[dict] = []
+        self.event_seq = 0
+        self.lock = threading.RLock()
+        self._stop_flag = False
+        self._thread: Optional[threading.Thread] = None
+        self._loaded = False
+
+    # ---------- 生命周期 ----------
+    def start(self) -> None:
+        with self.lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            if not self._loaded:
+                self.load()
+            self._rebuild()
+            self._stop_flag = False
+            self._thread = threading.Thread(target=self._loop, name="rpa-scheduler", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_flag = True
+
+    def _loop(self) -> None:
+        while not self._stop_flag:
+            try:
+                self.tick(time.time())
+            except Exception:
+                pass
+            time.sleep(1.0)
+
+    def _rebuild(self) -> None:
+        self.next_fire.clear()
+        self.retry_due.clear()
+        now = time.time()
+        for task in self.tasks:
+            if task.get("enabled"):
+                res = _compute_next_fire(task, now)
+                if res is not None:
+                    nxt, auto_disabled = res
+                    if not auto_disabled:
+                        self.next_fire[str(task["id"])] = nxt
+        self.persist()
+
+    # ---------- 持久化 ----------
+    def load(self) -> None:
+        with self.lock:
+            self._loaded = True
+            self.tasks = []
+            try:
+                if os.path.isfile(self.store_file):
+                    with open(self.store_file, "r", encoding="utf-8") as fh:
+                        data = json.load(fh)
+                    if isinstance(data, list):
+                        self.tasks = [t for t in data if isinstance(t, dict) and t.get("id")]
+            except Exception:
+                self.tasks = []
+
+    def persist(self) -> None:
+        try:
+            parent = os.path.dirname(self.store_file)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            tmp = self.store_file + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.tasks, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.store_file)
+        except Exception:
+            pass
+
+    # ---------- 事件 ----------
+    def _emit(self, etype: str, data: Any) -> None:
+        with self.lock:
+            self.event_seq += 1
+            self.events.append({"id": self.event_seq, "type": etype, "data": data})
+            if len(self.events) > 500:
+                self.events = self.events[-350:]
+
+    def _emit_updated(self) -> None:
+        self._emit("updated", self.list_tasks())
+
+    def poll_events(self, since: int = 0) -> dict:
+        with self.lock:
+            events = [e for e in self.events if int(e["id"]) > int(since or 0)]
+            nxt = self.event_seq
+        return {"events": events, "nextSince": nxt}
+
+    # ---------- CRUD ----------
+    def list_tasks(self) -> list[dict]:
+        with self.lock:
+            return copy.deepcopy(self.tasks)
+
+    def _find(self, task_id: str) -> Optional[dict]:
+        return next((t for t in self.tasks if str(t.get("id")) == str(task_id)), None)
+
+    def create(self, task: Optional[dict] = None) -> dict:
+        payload = copy.deepcopy(task or {})
+        with self.lock:
+            full = dict(payload)
+            full["id"] = f"sched_{int(time.time() * 1000)}_{random.randint(0, 9999)}"
+            full["createdAt"] = iso_now()
+            if "enabled" not in full:
+                full["enabled"] = True
+            self.tasks.append(full)
+            if full.get("enabled"):
+                self._schedule_one(full)
+            self.persist()
+            self._emit_updated()
+            return copy.deepcopy(full)
+
+    def update(self, task_id: str, patch: Optional[dict] = None) -> Optional[dict]:
+        with self.lock:
+            task = self._find(task_id)
+            if task is None:
+                return None
+            task.update(copy.deepcopy(patch or {}))
+            task["id"] = task_id
+            self.next_fire.pop(str(task_id), None)
+            self.retry_due.pop(str(task_id), None)
+            if task.get("enabled"):
+                self._schedule_one(task)
+            self.persist()
+            self._emit_updated()
+            return copy.deepcopy(task)
+
+    def remove(self, task_id: str) -> dict:
+        with self.lock:
+            self.next_fire.pop(str(task_id), None)
+            self.retry_due.pop(str(task_id), None)
+            self.tasks = [t for t in self.tasks if str(t.get("id")) != str(task_id)]
+            try:
+                shutil.rmtree(self._task_dir(str(task_id)), ignore_errors=True)
+            except Exception:
+                pass
+            self.persist()
+            self._emit_updated()
+            return {"success": True}
+
+    def toggle(self, task_id: str, enabled: bool) -> Optional[dict]:
+        with self.lock:
+            task = self._find(task_id)
+            if task is None:
+                return None
+            task["enabled"] = bool(enabled)
+            self.next_fire.pop(str(task_id), None)
+            if not task["enabled"]:
+                self.retry_due.pop(str(task_id), None)
+            else:
+                self._schedule_one(task)
+            self.persist()
+            self._emit_updated()
+            return copy.deepcopy(task)
+
+    def _schedule_one(self, task: dict) -> None:
+        res = _compute_next_fire(task, time.time())
+        if res is None:
+            return
+        nxt, auto_disabled = res
+        if auto_disabled:
+            self.persist()
+            self._emit_updated()
+            return
+        self.next_fire[str(task["id"])] = nxt
+
+    # ---------- 日志归档 ----------
+    def _task_dir(self, task_id: str) -> str:
+        return os.path.join(self.logs_root, str(task_id))
+
+    def _index_path(self, task_id: str) -> str:
+        return os.path.join(self._task_dir(task_id), "index.json")
+
+    def _read_index(self, task_id: str) -> list[dict]:
+        try:
+            with open(self._index_path(task_id), "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _write_index(self, task_id: str, entries: list[dict]) -> None:
+        try:
+            d = self._task_dir(task_id)
+            os.makedirs(d, exist_ok=True)
+            with open(self._index_path(task_id), "w", encoding="utf-8") as fh:
+                json.dump(entries, fh, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def _upsert_index(self, task_id: str, entry: dict) -> None:
+        entries = [e for e in self._read_index(task_id) if e.get("file") != entry.get("file")]
+        entries.append(entry)
+        self._write_index(task_id, entries)
+
+    def _unique_log_name(self, task_id: str, started_iso: str, attempt: int) -> str:
+        base = log_file_name(started_iso, attempt)
+        d = self._task_dir(task_id)
+        if not os.path.exists(os.path.join(d, base)):
+            return base
+        stem, ext = os.path.splitext(base)
+        n = 2
+        while os.path.exists(os.path.join(d, f"{stem}-{n}{ext}")):
+            n += 1
+        return f"{stem}-{n}{ext}"
+
+    def _start_session(self, task: dict, attempt: int, total: int, trigger: str, now: float) -> dict:
+        started_iso = iso_now(now)
+        task_id = str(task["id"])
+        d = self._task_dir(task_id)
+        os.makedirs(d, exist_ok=True)
+        file_name = self._unique_log_name(task_id, started_iso, attempt)
+        file_path = os.path.join(d, file_name)
+        run_id = f"run_{int(now * 1000)}_{random.randint(0, 99999)}"
+        try:
+            with open(file_path, "w", encoding="utf-8") as fh:
+                fh.write(build_log_header({
+                    "taskName": task.get("name", ""),
+                    "workflowPath": task.get("workflowPath", ""),
+                    "trigger": trigger,
+                    "startedAt": started_iso,
+                    "attempt": attempt,
+                    "totalAttempts": total,
+                }))
+        except Exception:
+            pass
+        self._upsert_index(task_id, {"file": file_name, "startedAt": started_iso, "attempt": attempt, "totalAttempts": total})
+        return {
+            "runId": run_id,
+            "taskId": task_id,
+            "attempt": attempt,
+            "totalAttempts": total,
+            "trigger": trigger,
+            "startedAt": started_iso,
+            "startedTs": now,
+            "file": file_path,
+            "fileName": file_name,
+            "enabledAtStart": bool(task.get("enabled")),
+            "workflowJson": "",
+        }
+
+    def _append_log_file(self, session: dict, line: str) -> None:
+        try:
+            with open(session["file"], "a", encoding="utf-8") as fh:
+                fh.write(f"{iso_now()} {line}\n")
+        except Exception:
+            pass
+
+    def _finalize(self, session: dict, success: bool, message: str, allow_retry: bool = True, now: Optional[float] = None) -> None:
+        ended_ts = now if now is not None else time.time()
+        ended_iso = iso_now(ended_ts)
+        plan = plan_retry({
+            "ok": success,
+            "attempt": session["attempt"],
+            "retryTimes": None,
+            "retryIntervalSeconds": None,
+            "consecutiveFailures": None,
+            "disableAfterFailures": None,
+        })
+        task = self._find(session["taskId"])
+        if task is not None:
+            plan = plan_retry({
+                "ok": success,
+                "attempt": session["attempt"],
+                "retryTimes": task.get("retryTimes"),
+                "retryIntervalSeconds": task.get("retryIntervalSeconds"),
+                "consecutiveFailures": task.get("consecutiveFailures"),
+                "disableAfterFailures": task.get("disableAfterFailures"),
+            })
+        if not success and not allow_retry:
+            plan = {**plan, "nextAttempt": None, "delayMs": 0, "reason": "运行器窗口被关闭，本次不自动重试"}
+        duration_ms = max(0, int((ended_ts - float(session.get("startedTs") or ended_ts)) * 1000))
+        follow = ""
+        if plan.get("nextAttempt"):
+            follow = f"将在 {round(plan['delayMs'] / 1000)} 秒后自动重试（第 {plan['nextAttempt']}/{session['totalAttempts']} 次尝试）"
+        elif plan.get("autoDisable"):
+            follow = "任务已自动停用"
+        try:
+            with open(session["file"], "a", encoding="utf-8") as fh:
+                fh.write(build_log_footer({
+                    "endedAt": ended_iso,
+                    "durationMs": duration_ms,
+                    "success": success,
+                    "message": message,
+                    "follow": follow,
+                }))
+        except Exception:
+            pass
+        self._upsert_index(session["taskId"], {
+            "file": session["fileName"],
+            "startedAt": session["startedAt"],
+            "endedAt": ended_iso,
+            "success": success,
+            "message": message,
+            "attempt": session["attempt"],
+            "totalAttempts": session["totalAttempts"],
+        })
+        # 每个任务只保留最近 50 条（连文件一起清）
+        entries = self._read_index(session["taskId"])
+        entries.sort(key=lambda e: parse_iso_ts(e.get("startedAt")) or 0, reverse=True)
+        removed = entries[RUN_LOG_MAX:]
+        if removed:
+            for e in removed:
+                try:
+                    os.remove(os.path.join(self._task_dir(session["taskId"]), str(e.get("file"))))
+                except Exception:
+                    pass
+            self._write_index(session["taskId"], entries[:RUN_LOG_MAX])
+
+        task = self._find(session["taskId"])
+        if task is not None:
+            task["consecutiveFailures"] = plan["consecutiveFailures"]
+            task["lastRun"] = {
+                "at": ended_iso,
+                "success": bool(success),
+                "message": message,
+                "attempt": session["attempt"],
+                "totalAttempts": session["totalAttempts"],
+                "durationMs": duration_ms,
+                "logFile": session["fileName"],
+            }
+            if plan.get("autoDisable"):
+                task["enabled"] = False
+                self.next_fire.pop(session["taskId"], None)
+        self.running.discard(session["taskId"])
+        self.sessions.pop(session["runId"], None)
+        self.persist()
+        self._emit_updated()
+        if task is not None and session["taskId"] not in self.retry_due:
+            # 用户手动停用后不再重试；一次任务的自动停用不算用户停用
+            pass
+        if task is not None and plan.get("nextAttempt"):
+            self.retry_due[session["taskId"]] = (ended_ts + plan["delayMs"] / 1000.0, plan["nextAttempt"], session["enabledAtStart"])
+        if task is not None:
+            tail = f"（{plan['reason']}）" if (not success and plan.get("reason")) else ""
+            self._emit("workflow-log", {"message": f"⏰ 定时任务「{task.get('name', '')}」运行{'成功' if success else '失败'}：{message}{tail}"})
+            if not success and self.notify_enabled:
+                title = f"⛔ 定时任务已停用：{task.get('name', '')}" if plan.get("autoDisable") else f"⚠️ 定时任务失败：{task.get('name', '')}"
+                body = "\n".join(x for x in [plan.get("reason"), message] if x)[:300]
+                try:
+                    from . import sysops
+
+                    threading.Thread(target=lambda: sysops.notify(title, body), daemon=True).start()
+                except Exception:
+                    pass
+
+    # ---------- 运行 ----------
+    def _trigger(self, task: dict, attempt: int = 1, trigger: str = "定时触发", now: Optional[float] = None) -> dict:
+        now_ts = now if now is not None else time.time()
+        task_id = str(task["id"])
+        if task_id in self.running:
+            return {"success": False, "message": "该任务已在运行中，本次跳过"}
+        self.retry_due.pop(task_id, None)
+        retry_times = max(0, int(task.get("retryTimes") or 0))
+        total = retry_times + 1
+        session = self._start_session(task, max(1, attempt), total, trigger, now_ts)
+        wf_path = str(task.get("workflowPath") or "").strip()
+        try:
+            if not wf_path:
+                raise FileNotFoundError("未填写流程文件路径")
+            # utf-8-sig：兼容记事本/PowerShell 写出的带 BOM 流程文件（JSON.parse 不吃 BOM）
+            with open(wf_path, "r", encoding="utf-8-sig") as fh:
+                workflow_text = fh.read()
+            workflow_text = workflow_text.lstrip("\ufeff")
+            json.loads(workflow_text)  # 提前校验是合法 JSON（运行器还会再解析一次）
+        except Exception as exc:  # noqa: BLE001
+            message = f"读取流程文件失败: {exc}"
+            self._append_log_file(session, f"[调度器] {message}")
+            self._finalize(session, False, message, allow_retry=True, now=now_ts)
+            return {"success": False, "message": message}
+        session["workflowJson"] = workflow_text
+        self.running.add(task_id)
+        self.sessions[session["runId"]] = session
+        self._emit("run", {
+            "runId": session["runId"],
+            "taskId": task_id,
+            "attempt": session["attempt"],
+            "totalAttempts": total,
+            "trigger": trigger,
+            "title": task.get("name", ""),
+        })
+        return {"success": True, "message": f"已触发第 {session['attempt']}/{total} 次尝试"}
+
+    def run_now(self, task_id: str) -> dict:
+        with self.lock:
+            task = self._find(task_id)
+            if task is None:
+                return {"success": False, "message": "任务不存在"}
+            return self._trigger(task, 1, "手动运行")
+
+    def run_source(self, run_id: str) -> Optional[dict]:
+        with self.lock:
+            session = self.sessions.get(str(run_id))
+            if session is None:
+                return None
+            task = self._find(session["taskId"]) or {}
+            title = str(task.get("name") or "定时任务")
+            if session["totalAttempts"] > 1:
+                title = f"{title}（第 {session['attempt']}/{session['totalAttempts']} 次尝试）"
+            return {
+                "kind": "schedule",
+                "runId": session["runId"],
+                "taskId": session["taskId"],
+                "title": title,
+                "workflowJson": session.get("workflowJson") or "",
+                "appVersion": self.app_version,
+            }
+
+    def append_log(self, run_id: str, line: str) -> bool:
+        with self.lock:
+            session = self.sessions.get(str(run_id))
+            if session is None:
+                return False
+            self._append_log_file(session, str(line))
+            return True
+
+    def finish_run(self, run_id: str, success: bool, message: str = "", now: Optional[float] = None) -> dict:
+        with self.lock:
+            session = self.sessions.get(str(run_id))
+            if session is None:
+                return {"success": False, "error": "运行会话不存在或已结束"}
+            self._finalize(session, bool(success), str(message or ""), allow_retry=True, now=now)
+            return {"success": True}
+
+    # ---------- 日志 API ----------
+    def list_run_logs(self, task_id: str) -> dict:
+        entries = self._read_index(task_id)
+        entries.sort(key=lambda e: parse_iso_ts(e.get("startedAt")) or 0, reverse=True)
+        return {"dir": self._task_dir(task_id), "runs": entries}
+
+    def read_run_log(self, file_path: str) -> dict:
+        p = str(file_path or "")
+        root = os.path.abspath(self.logs_root)
+        target = os.path.abspath(p) if p else ""
+        try:
+            inside = bool(target) and os.path.commonpath([root, target]) == root and target != root
+        except Exception:
+            inside = False
+        if not inside:
+            return {"ok": False, "error": "只能查看定时任务日志目录里的文件"}
+        try:
+            size = os.path.getsize(target)
+            if size > 2 * 1024 * 1024:
+                tail_bytes = 512 * 1024
+                with open(target, "rb") as fh:
+                    fh.seek(size - tail_bytes)
+                    raw = fh.read()
+                return {"ok": True, "content": f"…（日志共 {round(size / 1024)} KB，只显示最后 512 KB）\n" + raw.decode("utf-8", "replace")}
+            with open(target, "r", encoding="utf-8", errors="replace") as fh:
+                return {"ok": True, "content": fh.read()}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
+
+    def clear_run_logs(self, task_id: str) -> dict:
+        with self.lock:
+            if str(task_id) in self.running:
+                return {"ok": False, "removed": 0, "error": "任务正在运行，等这次跑完再清日志"}
+            d = self._task_dir(task_id)
+            removed = 0
+            for e in self._read_index(task_id):
+                try:
+                    os.remove(os.path.join(d, str(e.get("file"))))
+                    removed += 1
+                except Exception:
+                    pass
+            self._write_index(task_id, [])
+            return {"ok": True, "removed": removed}
+
+    def reveal_run_logs(self, task_id: str) -> bool:
+        try:
+            d = self._task_dir(task_id)
+            os.makedirs(d, exist_ok=True)
+            os.startfile(d)  # type: ignore[attr-defined]
+            return True
+        except Exception:
+            return False
+
+    # ---------- 调度循环 ----------
+    def tick(self, now: Optional[float] = None) -> None:
+        now_ts = now if now is not None else time.time()
+        with self.lock:
+            # 1) 卡死保护：超过 2 小时强制结束（与 Electron HARD_TIMEOUT_MS 对齐）
+            for run_id, session in list(self.sessions.items()):
+                if now_ts - float(session.get("startedTs") or now_ts) > HARD_TIMEOUT_SEC:
+                    self._append_log_file(session, f"[调度器] 运行超过 {HARD_TIMEOUT_SEC // 3600} 小时被强制终止")
+                    self._finalize(session, False, f"运行超过 {HARD_TIMEOUT_SEC // 3600} 小时被强制终止", allow_retry=True, now=now_ts)
+            # 2) 失败重试到点
+            for task_id, (due, attempt, expected_enabled) in list(self.retry_due.items()):
+                if now_ts < due:
+                    continue
+                self.retry_due.pop(task_id, None)
+                task = self._find(task_id)
+                if task is None:
+                    continue
+                self_disabled = task.get("type") == "once"
+                if bool(task.get("enabled")) != bool(expected_enabled) and not self_disabled:
+                    self._emit("workflow-log", {"message": f"⏰ 定时任务「{task.get('name', '')}」的自动重试已取消（任务已被停用）"})
+                    continue
+                self._trigger(task, attempt, "失败重试", now=now_ts)
+            # 3) 正常到点
+            for task in list(self.tasks):
+                task_id = str(task["id"])
+                if not task.get("enabled") or task_id in self.running or task_id in self.retry_due:
+                    continue
+                if task_id not in self.next_fire:
+                    res = _compute_next_fire(task, now_ts)
+                    if res is not None:
+                        nxt, auto_disabled = res
+                        if auto_disabled:
+                            self.persist()
+                            self._emit_updated()
+                        else:
+                            self.next_fire[task_id] = nxt
+                    continue
+                if now_ts < self.next_fire[task_id]:
+                    continue
+                self.next_fire.pop(task_id, None)
+                self._trigger(task, 1, "定时触发", now=now_ts)
+                if task.get("type") == "once":
+                    task["enabled"] = False
+                    self.persist()
+                    self._emit_updated()
+                else:
+                    if task.get("enabled"):
+                        res = _compute_next_fire(task, now_ts)
+                        if res is not None and not res[1]:
+                            self.next_fire[task_id] = res[0]
+
+    def status(self) -> dict:
+        with self.lock:
+            return {
+                "taskCount": len(self.tasks),
+                "running": sorted(self.running),
+                "pendingRetries": {k: {"due": v[0], "attempt": v[1]} for k, v in self.retry_due.items()},
+                "nextFire": {k: v for k, v in self.next_fire.items()},
+                "activeSessions": list(self.sessions.keys()),
+                "storeFile": self.store_file,
+                "logsRoot": self.logs_root,
+            }
+
+
+scheduler = Scheduler()

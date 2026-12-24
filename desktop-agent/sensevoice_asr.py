@@ -1,0 +1,197 @@
+# -*- coding: utf-8 -*-
+"""Local high-accuracy Chinese speech recognition using SenseVoice Small (int8 ONNX).
+
+Why this exists: the referenced desktop assistants use Whisper-class local
+models rather than the older Windows SAPI recognizer, whose Mandarin accuracy
+is poor for free-form commands.  SenseVoice Small runs fully offline on CPU via
+sherpa-onnx + ONNX Runtime; typical short Chinese commands decode in ~0.2-0.5 s
+after the one-time ~2-3 s model load.  No audio ever leaves the machine.
+
+The model files (model.int8.onnx + tokens.txt) are bundled by
+build_voice_exe.py under ``models/sensevoice`` inside the voice package.  In a
+source checkout they may be placed in ``desktop-agent/models/sensevoice`` or
+pointed to via voice.sensevoice_model_dir / FREE_RPA_SENSEVOICE_DIR.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+import wave
+from pathlib import Path
+from typing import Any
+
+
+class SenseVoiceAsrError(RuntimeError):
+    pass
+
+
+_LOCK = threading.RLock()
+_RECOGNIZER: Any = None
+_RECOGNIZER_KEY: tuple[str, int] | None = None
+
+
+def _candidate_dirs(cfg: dict[str, Any] | None = None) -> list[Path]:
+    out: list[Path] = []
+
+    def add(v: Any) -> None:
+        if v:
+            p = Path(str(v)).expanduser()
+            if p not in out:
+                out.append(p)
+
+    voice = (cfg or {}).get("voice") if isinstance(cfg, dict) else {}
+    if isinstance(voice, dict):
+        add(voice.get("sensevoice_model_dir"))
+        s = voice.get("sherpa") if isinstance(voice.get("sherpa"), dict) else {}
+        add((s or {}).get("model_dir"))
+    add(os.environ.get("FREE_RPA_SENSEVOICE_DIR"))
+    add(os.environ.get("FREE_RPA_SHERPA_MODEL_DIR"))
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        add(Path(appdata) / "free-rpa" / "asr-models" / "sensevoice-int8")
+    if getattr(sys, "frozen", False):
+        meipass = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+        add(meipass / "models" / "sensevoice-int8")
+        add(meipass / "models" / "sensevoice")
+    here = Path(__file__).resolve().parent
+    add(here / "models" / "sensevoice-int8")
+    add(here / "models" / "sensevoice")
+    add(here.parent / "models" / "sensevoice-int8")
+    add(here.parent / "models" / "sensevoice")
+    return out
+
+
+def resolve_model_dir(cfg: dict[str, Any] | None = None) -> Path:
+    """Locate a directory containing model.int8.onnx and tokens.txt."""
+    tried: list[str] = []
+    for d in _candidate_dirs(cfg):
+        tried.append(str(d))
+        if (d / "model.int8.onnx").is_file() and (d / "tokens.txt").is_file():
+            return d
+    raise SenseVoiceAsrError(
+        "未找到本机 SenseVoice 语音模型（model.int8.onnx + tokens.txt）。"
+        "请使用最新语音助手包，或设置 voice.sensevoice_model_dir。"
+        "已尝试：" + "；".join(tried[:4])
+    )
+
+
+def _get_recognizer(cfg: dict[str, Any] | None = None):
+    global _RECOGNIZER, _RECOGNIZER_KEY
+    model_dir = resolve_model_dir(cfg)
+    voice = (cfg or {}).get("voice") if isinstance(cfg, dict) else {}
+    try:
+        threads = int((voice or {}).get("sensevoice_threads") or 4)
+    except Exception:
+        threads = 4
+    threads = max(1, min(8, threads))
+    key = (str(model_dir.resolve()), threads)
+    with _LOCK:
+        if _RECOGNIZER is not None and _RECOGNIZER_KEY == key:
+            return _RECOGNIZER
+        try:
+            import sherpa_onnx
+        except Exception as exc:  # noqa: BLE001
+            raise SenseVoiceAsrError(f"sherpa-onnx 运行时不可用：{type(exc).__name__}: {exc}") from exc
+        try:
+            rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                model=str(model_dir / "model.int8.onnx"),
+                tokens=str(model_dir / "tokens.txt"),
+                num_threads=threads,
+                language="zh",
+                use_itn=False,  # plain lexical text, no punctuation/ITN artifacts in commands
+                debug=False,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise SenseVoiceAsrError(f"SenseVoice 模型加载失败：{type(exc).__name__}: {str(exc)[:200]}") from exc
+        _RECOGNIZER = rec
+        _RECOGNIZER_KEY = key
+        return rec
+
+
+def warmup(cfg: dict[str, Any] | None = None) -> bool:
+    """Best-effort preload so the first user utterance is fast; never raises."""
+    try:
+        _get_recognizer(cfg)
+        return True
+    except Exception:
+        return False
+
+
+def resolve_vad_model_path(cfg: dict[str, Any] | None = None) -> Path:
+    """Locate silero_vad.onnx next to the ASR model (or in the same search dirs)."""
+    for d in _candidate_dirs(cfg):
+        p = d / "silero_vad.onnx"
+        if p.is_file():
+            return p
+    # Always prefer the dir that supplied model+tokens if it also has VAD.
+    try:
+        p = resolve_model_dir(cfg) / "silero_vad.onnx"
+        if p.is_file():
+            return p
+    except Exception:
+        pass
+    raise SenseVoiceAsrError("未找到 silero_vad.onnx（应与 SenseVoice 模型同目录随包提供）。")
+
+
+def _load_wav_16k_mono(p: Path):
+    import numpy as np
+    try:
+        with wave.open(str(p), "rb") as w:
+            nch = int(w.getnchannels())
+            sw = int(w.getsampwidth())
+            sr = int(w.getframerate())
+            raw = w.readframes(w.getnframes())
+    except Exception as exc:  # noqa: BLE001
+        raise SenseVoiceAsrError(f"无法读取 WAV 语音文件：{type(exc).__name__}: {exc}") from exc
+    if sw != 2:
+        raise SenseVoiceAsrError(f"仅支持 16-bit PCM WAV（当前 {sw * 8}-bit）")
+    if not raw:
+        raise SenseVoiceAsrError("语音文件为空。")
+    a = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    if nch > 1:
+        try:
+            a = a.reshape(-1, nch).mean(axis=1)
+        except Exception:
+            a = a[: (len(a) // nch) * nch].reshape(-1, nch).mean(axis=1)
+    if sr != 16000:
+        n = max(1, int(round(len(a) * 16000.0 / float(sr))))
+        if len(a) <= 1:
+            a = np.zeros((n,), dtype=np.float32)
+        else:
+            xp = np.linspace(0.0, 1.0, num=len(a), endpoint=True)
+            x = np.linspace(0.0, 1.0, num=n, endpoint=True)
+            a = np.interp(x, xp, a).astype(np.float32)
+    return a.astype(np.float32)
+
+
+def transcribe_wav_sensevoice(wav_path: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Decode one WAV file locally with SenseVoice Small; CPU-only, zero network."""
+    p = Path(wav_path).expanduser()
+    if not p.is_file():
+        raise SenseVoiceAsrError(f"语音文件不存在：{p}")
+    samples = _load_wav_16k_mono(p)
+    rec = _get_recognizer(cfg)
+    import numpy as np
+    t0 = time.time()
+    stream = rec.create_stream()
+    stream.accept_waveform(16000, samples)
+    rec.decode_stream(stream)
+    elapsed_ms = int((time.time() - t0) * 1000)
+    result = stream.result
+    text = str(getattr(result, "text", "") or "").strip()
+    if not text:
+        raise SenseVoiceAsrError("没有听清语音内容，请靠近麦克风重说一遍（或改用文字输入）。")
+    lang = str(getattr(result, "lang", "") or "")
+    return {
+        "text": text,
+        "route": "sensevoice",
+        "endpoint": "local-sensevoice",
+        "model": "SenseVoiceSmall int8 (sherpa-onnx)",
+        "engine": "sherpa-onnx/SenseVoiceSmall",
+        "language": lang,
+        "elapsed_ms": elapsed_ms,
+        "audio_samples": int(len(samples)),
+        "bytes": p.stat().st_size,
+    }

@@ -1,0 +1,96 @@
+# === 依赖 ===
+node_modules/
+
+# === 构建产物 ===
+dist/
+dist-electron/
+dist-ssr/
+release/
+out/
+build/
+*.tsbuildinfo
+
+# === 自签名测试产物（仅本机测试，切勿对外分发） ===
+release-tauri/selfsigned/
+src-tauri/.selfsigned.sign.conf.json
+
+# === 本地环境与密钥（重要：不上传） ===
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+.credentials/
+secrets.json
+config.json
+
+# === 日志与临时文件 ===
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+tmp/
+temp/
+.cache/
+*.tmp
+
+# === 编辑器 / 系统文件 ===
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+
+# === 测试与覆盖率 ===
+coverage/
+.nyc_output/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+
+# === Free-RPA Next（Tauri 2 + Python 后端）===
+.tauri-toolchain/
+src-python/.venv/
+src-python/dist/
+src-tauri/gen/
+src-tauri/target/
+dist-tauri/
+release-tauri/
+
+# === 以下规则由「GitHub自动上传工具」自动追加 ===
+target/
+*.o
+*.obj
+*.class
+*.exe
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+.npm
+.eslintcache
+*.local
+next-env.d.ts
+.next/
+nuxt/
+
+# uiautomation 运行日志
+@AutomationLog.txt
+
+release-voice/
+

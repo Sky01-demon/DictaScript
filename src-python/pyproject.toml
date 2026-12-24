@@ -1,0 +1,55 @@
+[project]
+name = "free-rpa-backend"
+version = "0.9.0"
+description = "Free-RPA Next 的 Python 后端（窗口/UIA/录制/AI），由 tauri-plugin-py-runtime 托管"
+requires-python = ">=3.11"
+dependencies = [
+  "tauri-runtime",
+  "uiautomation>=2.0.29",
+  "pynput>=1.8",
+  "pillow>=10",
+  "playwright>=1.50",
+  "pymysql>=1.1",
+  "pg8000>=1.30",
+  "python-tds>=1.15",
+  "pypdf>=5.0",
+  "python-docx>=1.1",
+  "croniter>=2.0",
+]
+
+[dependency-groups]
+dev = ["nuitka>=4.4"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+tauri-runtime = { path = "../vendor/tauri-plugin-py-runtime/python-sdk", editable = true }
+
+[tool.tauri-runtime.build]
+entry = "main.py"
+name = "runtime"
+output = "dist"
+harden = true
+# 本机用 MSYS2 的 MinGW gcc（与 Rust GNU 工具链同一套）；让 Nuitka 接受非它自带的那份 gcc。
+# comtypes / pynput 含运行期动态导入（comtypes.stream、pynput.*._win32 等），Nuitka 静态分析看不到，
+# 必须用 --include-package 把整包收进去，否则加固后的 runtime.exe 会报 No module named 'comtypes.stream'。
+nuitka-args = [
+  "--mingw64",
+  "--experimental=force-accept-windows-gcc",
+  "--include-package=comtypes",
+  "--include-package=pynput",
+  "--include-package=playwright",
+  "--include-data-dir=.venv/Lib/site-packages/playwright/driver=playwright/driver",
+  "--include-package=pymysql",
+  "--include-package=pg8000",
+  "--include-package=pytds",
+  "--include-package=pypdf",
+  "--include-package=docx",
+  "--include-package=lxml",
+  "--include-package=croniter",
+  "--nofollow-import-to=ddddocr",
+  "--nofollow-import-to=onnxruntime",
+  "--nofollow-import-to=cv2",
+  "--nofollow-import-to=numpy",
+]

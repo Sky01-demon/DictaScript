@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Free-RPA Next 默认能力：Tauri 核心 + Python 后端",
+  "windows": ["main"],
+  "permissions": ["core:default", "py-runtime:default"]
+}

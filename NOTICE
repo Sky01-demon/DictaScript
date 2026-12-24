@@ -1,0 +1,37 @@
+Free-RPA Next
+Copyright 2026 The Free-RPA Next Authors
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+This NOTICE and THIRD-PARTY-NOTICES.md are informational and are not legal advice.
+They are prepared for the repository owner's stated intention to open-source this
+project under Apache-2.0; the rightsholder should confirm the final licensing and
+copyright attribution before a public release.
+
+THIRD-PARTY COMPONENTS
+----------------------
+This distribution bundles or builds upon third-party software. See
+THIRD-PARTY-NOTICES.md for the component inventory, licenses, and important
+compliance items (notably: current Free-RPA Next runtime.exe includes pynput
+1.8.2 under LGPLv3, which must be reviewed before distributing an Apache-2.0
+release; the new voice-assistant build excludes pynput).
+
+DESIGN REFERENCES (NO SOURCE CODE COPIED)
+-----------------------------------------
+Parts of the voice / desktop-agent design were inspired by reading these
+open-source projects and an article about OpenSky. No source code, images or
+other copyrighted assets were copied into this repository for this work.
+
+- MiniSkydive — https://github.com/MiG-NJU/MiniSkydive — Apache-2.0
+  (inspiration: fast action vs. deep planning, interruption model, post-action verification)
+- Freefall — https://github.com/walidboulanouar/freefall — MIT
+  (inspiration: instant-command strictness, safety confirmation gate, numbered accessibility actions, user takeover)
+- Opensky — https://github.com/saadkamal/opensky — MIT
+  (inspiration: two-tier local/vision routing, 0..1000 normalized coordinates, epoch/cancellation, privacy defaults)
+- "inside-opensky" engineering article (Opensky project) — inspiration for batch validation and session-scoped cancellation.
+
+The voice-script recorder/compiler (recording -> workflow.json / replay.py),
+the safety gate and the loop guard in this repository were written for Free-RPA.
+Where a rule was inspired by a named project it is documented in the report
+under docs/ and in THIRD-PARTY-NOTICES.md.
