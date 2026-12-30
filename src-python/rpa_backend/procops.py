@@ -158,7 +158,8 @@ def kill(target: str) -> dict:
     if re.fullmatch(r"\d+", t):
         matcher = f"-Id {int(t)}"
     else:
-        matcher = f"-Name {_ps_quote(re.sub(r'\.exe$', '', t, flags=re.I))}"
+        name = re.sub(r'\.exe$', '', t, flags=re.I)
+        matcher = f"-Name {_ps_quote(name)}"
     script = (
         f"$targets = @(Get-Process {matcher} -ErrorAction SilentlyContinue); "
         "$n = $targets.Count; "

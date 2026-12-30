@@ -68,41 +68,55 @@ _CTRL = "ctrl"
 _ALT = "alt"
 _WIN = "win"
 
-_MODIFIER_KEYS = {
-    keyboard.Key.shift: _SHIFT,
-    keyboard.Key.shift_l: _SHIFT,
-    keyboard.Key.shift_r: _SHIFT,
-    keyboard.Key.ctrl: _CTRL,
-    keyboard.Key.ctrl_l: _CTRL,
-    keyboard.Key.ctrl_r: _CTRL,
-    keyboard.Key.alt: _ALT,
-    keyboard.Key.alt_l: _ALT,
-    keyboard.Key.alt_r: _ALT,
-    keyboard.Key.alt_gr: _ALT,
-    keyboard.Key.cmd: _WIN,
-    keyboard.Key.cmd_l: _WIN,
-    keyboard.Key.cmd_r: _WIN,
-}
+def _key_map(pairs):
+    """Build a Key->label map, skipping keys the current OS pynput build lacks.
 
-_SPECIAL_KEYS = {
-    keyboard.Key.space: "space",
-    keyboard.Key.enter: "enter",
-    keyboard.Key.tab: "tab",
-    keyboard.Key.backspace: "backspace",
-    keyboard.Key.delete: "delete",
-    keyboard.Key.esc: "esc",
-    keyboard.Key.up: "up",
-    keyboard.Key.down: "down",
-    keyboard.Key.left: "left",
-    keyboard.Key.right: "right",
-    keyboard.Key.home: "home",
-    keyboard.Key.end: "end",
-    keyboard.Key.page_up: "page_up",
-    keyboard.Key.page_down: "page_down",
-    keyboard.Key.insert: "insert",
-    keyboard.Key.print_screen: "print_screen",
-    keyboard.Key.caps_lock: "caps_lock",
-}
+    Windows pynput exposes insert/print_screen; macOS builds often do not.
+    Skipping missing attrs keeps module import working cross-platform.
+    """
+    out = {}
+    for attr, label in pairs:
+        key = getattr(keyboard.Key, attr, None)
+        if key is not None:
+            out[key] = label
+    return out
+
+
+_MODIFIER_KEYS = _key_map([
+    ("shift", _SHIFT),
+    ("shift_l", _SHIFT),
+    ("shift_r", _SHIFT),
+    ("ctrl", _CTRL),
+    ("ctrl_l", _CTRL),
+    ("ctrl_r", _CTRL),
+    ("alt", _ALT),
+    ("alt_l", _ALT),
+    ("alt_r", _ALT),
+    ("alt_gr", _ALT),
+    ("cmd", _WIN),
+    ("cmd_l", _WIN),
+    ("cmd_r", _WIN),
+])
+
+_SPECIAL_KEYS = _key_map([
+    ("space", "space"),
+    ("enter", "enter"),
+    ("tab", "tab"),
+    ("backspace", "backspace"),
+    ("delete", "delete"),
+    ("esc", "esc"),
+    ("up", "up"),
+    ("down", "down"),
+    ("left", "left"),
+    ("right", "right"),
+    ("home", "home"),
+    ("end", "end"),
+    ("page_up", "page_up"),
+    ("page_down", "page_down"),
+    ("insert", "insert"),
+    ("print_screen", "print_screen"),
+    ("caps_lock", "caps_lock"),
+])
 
 
 class Recorder:
