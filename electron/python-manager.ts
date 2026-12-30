@@ -177,15 +177,18 @@ export function ensurePythonModulesDir(): string {
 export function pathCandidates(exeName: string, pathValue = process.env.PATH || ''): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
+  const exts = process.platform === 'win32' ? ['.exe', '.EXE'] : [''];
   for (const raw of String(pathValue).split(path.delimiter)) {
     const dir = raw.trim().replace(/^"|"$/g, '');
     if (!dir || /windowsapps/i.test(dir)) continue;
-    for (const ext of ['.exe', '.EXE']) {
+    for (const ext of exts) {
       const full = path.join(dir, exeName + ext);
-      const key = full.toLowerCase();
+      const key = process.platform === 'win32' ? full.toLowerCase() : full;
       if (seen.has(key)) continue;
       seen.add(key);
-      if (fs.existsSync(full)) out.push(full);
+      try {
+        if (fs.existsSync(full) && fs.statSync(full).isFile()) out.push(full);
+      } catch { /* ignore */ }
     }
   }
   return out;
@@ -193,6 +196,31 @@ export function pathCandidates(exeName: string, pathValue = process.env.PATH || 
 
 /** 常见安装目录（PATH 里没加 Python 时也能找到） */
 export function knownPythonInstalls(): string[] {
+  if (process.platform !== 'win32') {
+    const home = os.homedir();
+    const dirs = [
+      path.join(home, '.local', 'bin'),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      '/Library/Frameworks/Python.framework/Versions/Current/bin',
+      '/usr/bin',
+    ];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const d of dirs) {
+      for (const name of ['python3.13', 'python3.12', 'python3.11', 'python3']) {
+        const full = path.join(d, name);
+        if (seen.has(full)) continue;
+        try {
+          if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+            seen.add(full);
+            out.push(full);
+          }
+        } catch { /* ignore */ }
+      }
+    }
+    return out;
+  }
   const roots: string[] = [];
   const local = process.env.LOCALAPPDATA || '';
   const profile = process.env.USERPROFILE || '';
@@ -220,9 +248,14 @@ export function knownPythonInstalls(): string[] {
 /** 候选解释器（按优先级）：py 启动器 → PATH 里的 python → 常见安装目录 */
 export function interpreterCandidates(): { exePath: string; prefixArgs: string[]; label: string }[] {
   const list: { exePath: string; prefixArgs: string[]; label: string }[] = [];
-  for (const exe of pathCandidates('py')) list.push({ exePath: exe, prefixArgs: ['-3'], label: 'py -3' });
-  for (const exe of pathCandidates('python')) list.push({ exePath: exe, prefixArgs: [], label: 'python' });
-  for (const exe of pathCandidates('python3')) list.push({ exePath: exe, prefixArgs: [], label: 'python3' });
+  if (process.platform === 'win32') {
+    for (const exe of pathCandidates('py')) list.push({ exePath: exe, prefixArgs: ['-3'], label: 'py -3' });
+    for (const exe of pathCandidates('python')) list.push({ exePath: exe, prefixArgs: [], label: 'python' });
+    for (const exe of pathCandidates('python3')) list.push({ exePath: exe, prefixArgs: [], label: 'python3' });
+  } else {
+    for (const exe of pathCandidates('python3')) list.push({ exePath: exe, prefixArgs: [], label: 'python3' });
+    for (const exe of pathCandidates('python')) list.push({ exePath: exe, prefixArgs: [], label: 'python' });
+  }
   for (const exe of knownPythonInstalls()) list.push({ exePath: exe, prefixArgs: [], label: exe });
   return list;
 }
@@ -346,7 +379,14 @@ export async function detectPython(mode?: string, customPath?: string, refresh =
   const wanted = String(mode || 'auto');
   if (wanted === 'custom') {
     let exe = String(customPath || '').trim().replace(/^"|"$/g, '');
-    if (exe && fs.existsSync(exe) && fs.statSync(exe).isDirectory()) exe = path.join(exe, 'python.exe');
+    if (exe && fs.existsSync(exe) && fs.statSync(exe).isDirectory()) {
+      if (process.platform === 'win32') {
+        exe = path.join(exe, 'python.exe');
+      } else {
+        const unixCands = ['bin/python3', 'bin/python', 'python3', 'python'].map((r) => path.join(exe, r));
+        exe = unixCands.find((c) => fs.existsSync(c)) || path.join(exe, 'python3');
+      }
+    }
     const info = exe && fs.existsSync(exe)
       ? await probe(exe, [], exe)
       : null;

@@ -173,6 +173,31 @@ export async function wordToPdf(filePath: string, outPath?: string): Promise<{ s
   const src = path.resolve(filePath);
   const out = path.resolve(outPath || path.join(path.dirname(src), `${path.basename(src, path.extname(src))}.pdf`));
   await fs.promises.mkdir(path.dirname(out), { recursive: true });
+  if (process.platform !== 'win32') {
+    const sofficeCandidates = [
+      '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+      '/opt/homebrew/bin/soffice',
+      '/usr/local/bin/soffice',
+    ];
+    const soffice = sofficeCandidates.find((c) => fs.existsSync(c));
+    if (!soffice) {
+      const osLabel = process.platform === 'darwin' ? 'macOS' : process.platform;
+      throw new Error(osLabel + ' 暂不支持 Windows Word COM 转 PDF（安装 LibreOffice 后可自动支持）');
+    }
+    const outDir = path.dirname(out);
+    await new Promise<void>((resolve, reject) => {
+      execFile(soffice, ['--headless', '--convert-to', 'pdf', '--outdir', outDir, src], { timeout: 60_000 }, (err) => {
+        if (err) { reject(new Error('LibreOffice Word 转 PDF 失败: ' + err.message)); return; }
+        const generated = path.join(outDir, path.basename(src, path.extname(src)) + '.pdf');
+        if (!fs.existsSync(generated)) { reject(new Error('LibreOffice 未生成 PDF 输出文件')); return; }
+        if (path.resolve(generated) !== path.resolve(out)) {
+          try { fs.renameSync(generated, out); } catch { /* ignore */ }
+        }
+        resolve();
+      });
+    });
+    return { success: true, path: out };
+  }
   const script = buildWordToPdfScript(src, out);
   // 记录转换前输出文件的 mtime：把「这次新写的」和「上次残留的旧文件」区分开
   let outBefore = -1;

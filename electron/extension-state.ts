@@ -77,6 +77,16 @@ export function describeDisableReasons(reasons: number[]): string {
 
 /** 浏览器「用户数据」根目录（home 由调用方传入，便于测试注入临时目录） */
 export function browserUserDataRoot(browser: 'chrome' | 'edge', home: string): string {
+  if (process.platform === 'darwin') {
+    return browser === 'edge'
+      ? path.join(home, 'Library', 'Application Support', 'Microsoft Edge')
+      : path.join(home, 'Library', 'Application Support', 'Google', 'Chrome');
+  }
+  if (process.platform === 'linux') {
+    return browser === 'edge'
+      ? path.join(home, '.config', 'microsoft-edge')
+      : path.join(home, '.config', 'google-chrome');
+  }
   return browser === 'edge'
     ? path.join(home, 'AppData', 'Local', 'Microsoft', 'Edge', 'User Data')
     : path.join(home, 'AppData', 'Local', 'Google', 'Chrome', 'User Data');

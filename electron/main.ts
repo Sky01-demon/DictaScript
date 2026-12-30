@@ -55,7 +55,7 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 600,
     title: 'DictaScript',
-    icon: path.join(__dirname, '../public/icon.ico'),
+    ...(process.platform === 'win32' ? { icon: path.join(__dirname, '../public/icon.ico') } : {}),
     // 和界面默认的浅色主题一致：窗口先按这个颜色画，不会先黑一下再变浅（见 src/theme/palette.ts）
     backgroundColor: '#eef1f6',
     webPreferences: {
@@ -304,6 +304,9 @@ function systemExe(name: string): string {
 }
 
 function regExec(args: string[]): Promise<string> {
+  if (process.platform !== 'win32') {
+    return Promise.reject(new Error('Windows 注册表操作仅在 Windows 上可用'));
+  }
   return new Promise((resolve, reject) => {
     execFile(systemExe('reg.exe'), args, (err, stdout) => (err ? reject(err) : resolve(stdout || '')));
   });
@@ -348,6 +351,13 @@ async function readExternalRegistration(browser: 'chrome' | 'edge', appId: strin
 
 /** 浏览器是否正在运行（提示「完全退出后重开」的依据） */
 function isBrowserRunning(browser: 'chrome' | 'edge'): boolean {
+  if (process.platform !== 'win32') {
+    try {
+      const pattern = browser === 'edge' ? 'Microsoft Edge' : 'Google Chrome';
+      require('child_process').execFileSync('pgrep', ['-f', pattern], { timeout: 5000 });
+      return true;
+    } catch { return false; }
+  }
   try {
     const out = require('child_process').execFileSync(
       systemExe('tasklist.exe'), ['/FI', `IMAGENAME eq ${browser === 'edge' ? 'msedge.exe' : 'chrome.exe'}`],
@@ -460,14 +470,30 @@ async function waitForCdp(port: number, timeoutMs = 25000): Promise<boolean> {
 }
 
 function findBrowserExe(browser: 'chrome' | 'edge'): string | null {
-  const candidates = browser === 'edge' ? [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-  ] : [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    path.join(app.getPath('home'), 'AppData', 'Local', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-  ];
+  const home = app.getPath('home');
+  let candidates: string[];
+  if (process.platform === 'darwin') {
+    candidates = browser === 'edge' ? [
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      path.join(home, 'Applications', 'Microsoft Edge.app', 'Contents', 'MacOS', 'Microsoft Edge'),
+    ] : [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      path.join(home, 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
+    ];
+  } else if (process.platform === 'linux') {
+    candidates = browser === 'edge'
+      ? ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable']
+      : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+  } else {
+    candidates = browser === 'edge' ? [
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    ] : [
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+      path.join(home, 'AppData', 'Local', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ];
+  }
   return candidates.find((c) => { try { return fs.existsSync(c); } catch { return false; } }) || null;
 }
 
@@ -497,6 +523,8 @@ function findChromiumExe(): string | null {
   const localApp = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
   const pwRoots = [
     path.join(localApp, 'ms-playwright'),
+    path.join(home, 'Library', 'Caches', 'ms-playwright'),
+    path.join(home, '.cache', 'ms-playwright'),
     path.join(home, '.box-agent', 'browsers'),
     path.join(process.resourcesPath || '', 'ms-playwright'),
   ];
@@ -507,8 +535,20 @@ function findChromiumExe(): string | null {
         if (!/^chromium-/.test(d)) continue;
         candidates.push(path.join(root, d, 'chrome-win64', 'chrome.exe'));
         candidates.push(path.join(root, d, 'chrome-win', 'chrome.exe'));
+        if (process.platform === 'darwin') {
+          candidates.push(path.join(root, d, 'chrome-mac-arm64', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'));
+          candidates.push(path.join(root, d, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'));
+        } else if (process.platform === 'linux') {
+          candidates.push(path.join(root, d, 'chrome-linux', 'chrome'));
+        }
       }
     } catch { /* ignore */ }
+  }
+  if (process.platform === 'darwin') {
+    candidates.push(
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      path.join(home, 'Applications', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
+    );
   }
   // 2) 系统 Chromium / Chrome for Testing（--load-extension 未被移除的构建）
   candidates.push(
@@ -569,11 +609,12 @@ function findRunningDebugPort(browser: LaunchBrowserKind, profileDir: string): n
   const exeName = browser === 'edge' ? 'msedge.exe' : 'chrome.exe';
   try {
     const { execFileSync } = require('child_process');
-    // 用 PowerShell CIM 取命令行（tasklist 拿不到完整参数）
-    const out = execFileSync(systemExe('powershell.exe'), [
-      '-NoProfile', '-NonInteractive', '-Command',
-      `Get-CimInstance Win32_Process -Filter "Name='${exeName}'" | Select-Object -ExpandProperty CommandLine`,
-    ], { encoding: 'utf-8', timeout: 8000 });
+    const out = process.platform === 'win32'
+      ? execFileSync(systemExe('powershell.exe'), [
+          '-NoProfile', '-NonInteractive', '-Command',
+          `Get-CimInstance Win32_Process -Filter "Name='${exeName}'" | Select-Object -ExpandProperty CommandLine`,
+        ], { encoding: 'utf-8', timeout: 8000 })
+      : execFileSync('ps', ['-axo', 'args='], { encoding: 'utf-8', timeout: 5000 });
     const norm = (v: string) => v.replace(/[\\/]+/g, '\\').toLowerCase();
     const wantProfile = norm(profileDir);
     for (const line of out.split(/\r?\n/)) {
@@ -1629,7 +1670,24 @@ ipcMain.handle('file-write', async (_, filePath: string, content: string, opts?:
 
 // ---------- 桌面自动化（通过 PowerShell，无需额外依赖） ----------
 
+function runOsaScript(script: string, timeoutMs = 15000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('osascript', ['-e', script], { timeout: timeoutMs }, (err, stdout, stderr) => {
+      if (err) reject(new Error((stderr || err.message || 'osascript 执行失败').trim()));
+      else resolve(String(stdout || ''));
+    });
+  });
+}
+
+function escapeAppleScript(s: string): string {
+  return String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\n');
+}
+
 function runPowerShell(script: string): Promise<string> {
+  if (process.platform !== 'win32') {
+    const osLabel = process.platform === 'darwin' ? 'macOS' : process.platform;
+    return Promise.reject(new Error(osLabel + ' 暂不支持该 Windows PowerShell 专属能力'));
+  }
   return new Promise((resolve, reject) => {
     execFile(systemExe('powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script],
       (err, stdout) => (err ? reject(err) : resolve(stdout)));
@@ -1654,6 +1712,22 @@ function registerProcessIPC() {
   });
 
   ipcMain.handle('process:kill', async (_, target: string) => {
+    if (process.platform !== 'win32') {
+      const t = String(target || '').trim();
+      if (!t) return { success: false, killed: 0, target };
+      if (/^\d+$/.test(t)) {
+        try { process.kill(parseInt(t, 10), 'SIGTERM'); return { success: true, killed: 1, target }; }
+        catch { return { success: false, killed: 0, target }; }
+      }
+      try {
+        const name = t.replace(/\.exe$/i, '');
+        const out = require('child_process').execFileSync('pgrep', ['-f', name], { encoding: 'utf-8', timeout: 5000 });
+        const pids = String(out).split(/\r?\n/).map((s: string) => parseInt(s.trim(), 10)).filter((n: number) => Number.isFinite(n) && n !== process.pid);
+        let killed = 0;
+        for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); killed++; } catch { /* ignore */ } }
+        return { success: killed > 0, killed, target };
+      } catch { return { success: false, killed: 0, target }; }
+    }
     const out = await runPowerShell(buildKillProcessScript(target));
     try {
       const r = JSON.parse(String(out).trim().split(/\r?\n/).filter(Boolean).pop() || '{}');
@@ -1664,6 +1738,22 @@ function registerProcessIPC() {
   });
 
   ipcMain.handle('process:list', async (_, nameFilter?: string) => {
+    if (process.platform !== 'win32') {
+      try {
+        const out = require('child_process').execFileSync('ps', ['-axo', 'pid=,rss=,comm='], { encoding: 'utf-8', timeout: 10000 });
+        const needle = String(nameFilter || '').replace(/[*?]/g, '').trim().toLowerCase();
+        const processes: any[] = [];
+        for (const line of String(out).split(/\r?\n/)) {
+          const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+          if (!m) continue;
+          const procName = path.basename(m[3].trim());
+          if (needle && !procName.toLowerCase().includes(needle)) continue;
+          processes.push({ ProcessName: procName, Id: parseInt(m[1], 10), memMB: Math.round((parseInt(m[2], 10) / 1024) * 10) / 10, MainWindowTitle: '' });
+          if (processes.length >= 200) break;
+        }
+        return { success: true, processes };
+      } catch { return { success: false, processes: [] }; }
+    }
     const out = await runPowerShell(buildListProcessScript(nameFilter));
     try {
       let list = JSON.parse(String(out).trim());
@@ -1745,6 +1835,12 @@ function hotkeyToSendKeys(keys: string): string {
 
 /** 当前光标位置（平滑移动用） */
 async function getCursorPos(): Promise<{ x: number; y: number } | null> {
+  if (process.platform !== 'win32') {
+    try {
+      const pt = screen.getCursorScreenPoint();
+      return { x: Math.round(pt.x), y: Math.round(pt.y) };
+    } catch { return null; }
+  }
   try {
     const out = await runPowerShell(buildCursorPosScript());
     const [x, y] = String(out).trim().split(',').map(Number);
@@ -1781,6 +1877,18 @@ ipcMain.handle('desktop:window', async (_, opts: { action?: string; title?: stri
     return { success: true, target: '本应用窗口' };
   }
 
+  if (process.platform === 'darwin') {
+    try {
+      const safe = escapeAppleScript(title);
+      if (action === 'activate' || action === 'restore') {
+        await runOsaScript('tell application "System Events" to set frontmost of (first application process whose name contains "' + safe + '") to true');
+        return { success: true, target: title };
+      }
+      return { success: false, error: 'macOS 暂不支持对外部窗口执行 ' + action + ' 操作' };
+    } catch (err: any) {
+      return { success: false, error: '窗口操作失败: ' + err.message };
+    }
+  }
   try {
     const out = await runPowerShell(buildWindowScript(action, title));
     const parsed = parseWindowResult(out);
@@ -1793,6 +1901,10 @@ ipcMain.handle('desktop:window', async (_, opts: { action?: string; title?: stri
 });
 
 ipcMain.handle('desktop:keys', async (_, text: string) => {
+  if (process.platform === 'darwin') {
+    await runOsaScript('tell application "System Events" to keystroke "' + escapeAppleScript(text) + '"');
+    return { success: true };
+  }
   const escaped = escapeSendKeys(text);
   const script = `$s = New-Object -ComObject WScript.Shell; $s.SendKeys('${escaped}')`;
   await runPowerShell(script);
