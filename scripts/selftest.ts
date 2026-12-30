@@ -30,7 +30,6 @@ import { readDefaultProfileState, clearExternalUninstallBlock, isUninstallBlocke
 import { PageObject, RpaElement } from '../src/types';
 import { runComponentAudit } from './audit-lib';
 import { buildClickScript, buildScrollScript, buildCursorPosScript, buildWindowScript, parseWindowResult } from '../electron/desktop-powershell';
-import { readDefaultProfileState, describeDisableReasons, clearExternalUninstallBlock } from '../electron/extension-state';
 import { buildNameMatcher } from '../electron/fs-list-filter';
 import { parseFormFields, initialFieldValues, coerceFieldValues, parseDialogOptions, setDialogHostMounted, getActiveDialog, settleDialog } from '../src/engines/ui-dialogs';
 import { normalizeRobotBundle, resolveRobotFile, safeRobotName, buildPortableRobot } from '../electron/robot-runner';
@@ -587,9 +586,9 @@ async function testComponents() {
       g.document = { activeElement: null, dispatchEvent: () => true };
       (g as any).WheelEvent = class { type: string; constructor(type: string, opts: any) { this.type = type; Object.assign(this, opts); } };
       const sc = await callExecutor('desktop.scroll', { direction: 'down', amount: 2 });
-      delete g.document; delete (g as any).WheelEvent;
       check('desktop.scroll 可用', sc.result.success === true);
     } finally {
+      delete g.document; delete (g as any).WheelEvent;
       delete g.window;
     }
     // 无 API 时应诚实失败而不是假成功
@@ -1240,7 +1239,7 @@ async function testIntegration() {
   console.log('\n[22] 活动别名归一化（旧流程兼容）');
   {
     const r = await callExecutor('flow.delay', { duration: '80' });
-    check('flow.delay → flow.wait 正常执行', r.result === undefined || r.result !== null);
+    check('flow.delay → flow.wait 正常执行', r.logs.some(l => l.includes('等待 80ms')) && !r.logs.some(l => l.includes('暂无执行器') || l.startsWith('[error]')), JSON.stringify(r.logs));
     const rr = await callExecutor('file.readCSV', { path: 'https://127.0.0.1:1/x.csv' });
     check('file.readCSV → file.readCsv 通道打通（URL 404 优雅返回）', Array.isArray(rr.result.data));
   }
@@ -2629,6 +2628,7 @@ async function testComponentFixes() {
 
     // 5) 有宿主时：请求真的进队列、用户输入真的回到流程变量
     setDialogHostMounted(true);
+    try {
     const pendingInput = callExecutor('dialog.input', { title: '请输入姓名', resultVariable: 'name', required: false });
     const req1 = getActiveDialog();
     check('有界面：请求进入宿主队列', !!req1 && req1.kind === 'input' && req1.title === '请输入姓名', String(req1?.kind));
@@ -2659,7 +2659,9 @@ async function testComponentFixes() {
     settleDialog(req4!.id, { ok: false, value: '', values: null });
     const r4 = await pendingLate;
     check('有界面：取消时 confirmed=false 且变量置空', r4.result.confirmed === false && r4.vars.x === '', JSON.stringify(r4.vars));
-    setDialogHostMounted(false);
+    } finally {
+      setDialogHostMounted(false);
+    }
 
     for (const t of ['dialog.input', 'dialog.select', 'dialog.form']) {
       check(`组件目录里有 ${t}（面板可拖）`, !!getActivityByType(t), t);
@@ -3579,8 +3581,21 @@ check('组件总数 129（含新增的 desktop.mouseDrag）', allActivities.leng
           e2eCommon.chooseFreshest([oldExe, newExe]) === newExe && e2eCommon.chooseFreshest([newExe, oldExe]) === newExe);
         check('两份都不存在 → 返回 null（由调用方报错，不静默跑空）',
           e2eCommon.chooseFreshest([path.join(dir, 'nope', 'Free-RPA.exe')]) === null);
-        const picked = e2eCommon.resolveExe(() => {});
-        check('默认解析出的打包版真实存在（解析不到会明确报错）', !!picked && fs.existsSync(picked), picked);
+        let picked: string | null = null;
+        let resolveErr = '';
+        try {
+          picked = e2eCommon.resolveExe(() => {});
+        } catch (e: any) {
+          resolveErr = String(e?.message || e);
+        }
+        const hasExplicitExe = !!String(process.env.FREE_RPA_EXE || '').trim();
+        if (hasExplicitExe || picked) {
+          check('显式指定或已构建的打包版路径真实存在（路径无效则如实判失败）',
+            !!picked && fs.existsSync(picked), picked || resolveErr);
+        } else {
+          check('未构建打包版时 resolveExe 明确报出构建指引（不静默返回空路径）',
+            resolveErr.includes('找不到打包版') && resolveErr.includes('FREE_RPA_EXE'), resolveErr);
+        }
       } finally {
         await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
       }

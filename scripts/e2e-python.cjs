@@ -25,6 +25,7 @@ const WORK = process.env.FREE_RPA_PY_DIR || path.join(os.tmpdir(), 'dictascript-
 const TASK_NAME = 'E2E-Python';
 
 let passed = 0, failed = 0;
+let crashed = false;
 const say = (line) => { try { fs.writeSync(1, line + '\n'); } catch { /* ignore */ } };
 let STEP = 'boot';
 const HEARTBEAT = path.join(os.tmpdir(), 'free-rpa-python-heartbeat.log');
@@ -32,8 +33,8 @@ try { fs.rmSync(HEARTBEAT, { force: true }); } catch { /* ignore */ }
 const heartbeat = setInterval(() => {
   try { fs.appendFileSync(HEARTBEAT, `${new Date().toISOString()} ${STEP}\n`); } catch { /* ignore */ }
 }, 2000);
-process.on('uncaughtException', (err) => { say(`未捕获异常：${err?.stack || err}`); });
-process.on('unhandledRejection', (err) => { say(`未处理的 Promise 拒绝：${err?.stack || err}`); });
+process.on('uncaughtException', (err) => { crashed = true; failed += 1; say(`未捕获异常：${err?.stack || err}`); });
+process.on('unhandledRejection', (err) => { crashed = true; failed += 1; say(`未处理的 Promise 拒绝：${err?.stack || err}`); });
 
 const check = (name, ok, detail = '') => {
   if (ok) { passed++; say(`  ✓ ${name}${detail ? ' | ' + detail : ''}`); }
@@ -209,7 +210,7 @@ async function main() {
         return l.find((t) => t.type === 'page' && /index\.html/.test(t.url || '') && !/taskId=/.test(t.url || '')) || null;
       } catch { return null; }
     }, 90000);
-    if (!check('打包版渲染进程就绪', !!editor, String(editor?.url || '').slice(0, 90))) return 0;
+    if (!check('打包版渲染进程就绪', !!editor, String(editor?.url || '').slice(0, 90))) return 1;
     page = cdp(editor.webSocketDebuggerUrl);
     await page.ready; await page.send('Runtime.enable');
     await sleep(1500);
@@ -482,7 +483,7 @@ async function main() {
 }
 
 main()
-  .then((code) => { process.exit(code ?? (failed === 0 ? 0 : 1)); })
+  .then((code) => { process.exit(crashed ? (typeof code === 'number' && code > 0 ? code : 2) : (code ?? (failed === 0 ? 0 : 1))); })
   .catch((err) => {
     console.error('\n脚本异常: ' + (err?.stack || err));
     try { execFileSync('taskkill', ['/IM', 'Free-RPA.exe', '/T', '/F'], { stdio: 'ignore' }); } catch { /* ignore */ }
