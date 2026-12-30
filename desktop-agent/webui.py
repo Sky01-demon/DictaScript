@@ -1186,8 +1186,8 @@ class DesktopWebApi:
             try:
                 _chat_url, old_model, _key, _timeout, cfg_file = model_client._cloud_target(self.cfg)
                 p = Path(cfg_file)
-                original_text = p.read_text(encoding="utf-8-sig")
-                data = json.loads(p.read_text(encoding="utf-8-sig"))
+                raw_bytes = p.read_bytes()
+                data = json.loads(raw_bytes.decode("utf-8-sig"))
                 data["model"] = model
                 tmp = p.with_name(p.name + ".desktop-agent.tmp")
                 tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -1195,14 +1195,27 @@ class DesktopWebApi:
                 # 若 desktop-agent 配置里还有旧版 model_override，它会盖过刚选的共享配置模型。
                 cloud = (self.cfg.get("model") or {}).get("cloud") or {}
                 if cloud.get("model_override"):
+                    old_override = cloud["model_override"]
+
+                    def _rollback_model_change() -> None:
+                        cloud["model_override"] = old_override
+                        try:
+                            p.write_bytes(raw_bytes)
+                        except Exception:
+                            pass
+                        try:
+                            save_config(self.cfg, self.config_path)
+                        except Exception:
+                            pass
+
                     cloud["model_override"] = model
                     try:
                         save_config(self.cfg, self.config_path)
                     except Exception:
-                        p.write_text(original_text, encoding="utf-8")
+                        _rollback_model_change()
                         raise
                     if model_client._cloud_target(self.cfg)[1] != model:
-                        p.write_text(original_text, encoding="utf-8")
+                        _rollback_model_change()
                         return {"ok": False, "error": "模型已写入，但 desktop-agent 覆盖项未生效；请检查配置"}
             except Exception as exc:  # noqa: BLE001
                 return {"ok": False, "error": f"保存云端模型失败：{exc}"[:300]}
@@ -3203,8 +3216,19 @@ class DesktopWebApi:
                 else:
                     self._bubble("assistant", err[:260])
         except Exception as exc:
-            self.state.update(voice_busy=False, phase="error", status_kind="error",
-                              status="处理识别文字失败：" + str(exc)[:160])
+            with self.lock:
+                _cont = bool(self.state.get("continuous"))
+                _epoch = self._continuous_epoch
+                self.state.update(voice_busy=False, phase="error", status_kind="error",
+                                  status="处理识别文字失败：" + str(exc)[:160])
+                if _cont:
+                    self._continuous_idle_since = time.time()
+            if _cont:
+                # _schedule_continuous_relisten 内部会复查 busy/pause/review/epoch 等条件，安全决定是否重开
+                try:
+                    self._schedule_continuous_relisten(_epoch)
+                except Exception:
+                    pass
 
     def _voice_error(self, wav_path: str, exc: Exception, owned: bool) -> None:
         msg = str(exc)[:300]
@@ -3446,15 +3470,16 @@ class DesktopWebApi:
         saved = self._edge_hide_saved
         if not saved:
             return False
+        try:
+            x, y, w, h = saved
+            if not self._set_geometry(int(x), int(y), int(w), int(h), topmost=True, show=False):
+                return False
+        except Exception:
+            return False
         self._edge_hide_saved = None
         self._edge_hide_last_activity = time.time()
         self.state["edge_hidden"] = False
-        try:
-            x, y, w, h = saved
-            self._set_geometry(int(x), int(y), int(w), int(h), topmost=True, show=False)
-            return True
-        except Exception:
-            return False
+        return True
 
     def _expand_for_attention(self) -> bool:
         """Remember an explicitly chosen disc only for this continuous session."""
@@ -3615,10 +3640,10 @@ class DesktopWebApi:
                     self._edge_hide_last_activity = now
                     return
                 if now - float(self._edge_hide_last_activity or 0) >= 1.5:
-                    self._edge_hide_saved = (x, y, w, hgt)
                     hx = (left - w + 16) if at_left else (right - 16)
-                    self.state["edge_hidden"] = True
-                    self._set_geometry(hx, y, w, hgt, topmost=True, show=False)
+                    if self._set_geometry(hx, y, w, hgt, topmost=True, show=False):
+                        self._edge_hide_saved = (x, y, w, hgt)
+                        self.state["edge_hidden"] = True
                 return
             visible_rect = self._rect() or (x, y, w, hgt)
             if pt and visible_rect[0] <= pt[0] < visible_rect[0] + visible_rect[2] \

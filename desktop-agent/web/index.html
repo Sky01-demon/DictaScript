@@ -1710,13 +1710,20 @@
     const testing = !!(st.voice_test_busy || st.voice_test_active);
     const stopText = recording ? '取消录音' : (recognizing ? '取消识别' : '停止');
     if ((attention || (active && !testing)) && settingsOpen) {
-      settingsOpen = false; $('voiceCloudApiKey').value = ''; syncViews(); lastHeight = 0;
+      settingsOpen = false; $('voiceCloudApiKey').value = '';
+      edited.clear(); lastSettingsSig = ''; setSettingsMsg('', '');
+      if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+      syncViews(); lastHeight = 0;
     }
     const nowMini = !!st.mini;
     $('miniView').classList.toggle('smooth-edge', nowMini && !!st.smooth_mini_edge);
     if (miniMode !== nowMini) {
       miniMode = nowMini;
-      if (miniMode && settingsOpen) { settingsOpen = false; $('voiceCloudApiKey').value = ''; setSettingsMsg('', ''); }
+      if (miniMode && settingsOpen) {
+        settingsOpen = false; $('voiceCloudApiKey').value = '';
+        edited.clear(); lastSettingsSig = ''; setSettingsMsg('', '');
+        if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+      }
       lastHeight = 0;
       syncViews();
       scheduleResize();
@@ -1940,6 +1947,18 @@
     } catch (e) {} finally { polling = false; }
   }
 
+  // 用户动作（确认/停止/发送）后同步最新状态：不受 polling 早退阻塞，并丢弃更早发出的在途轮询响应
+  async function refreshAfterAction() {
+    const a = api();
+    if (!a) return;
+    const epoch = viewEpoch;
+    try {
+      const st = await a.get_state();
+      if (epoch !== viewEpoch || changingMini || changingCompact || !st) return;
+      applyState(st);
+    } catch (e) {}
+  }
+
   function startPolling() {
     if (pollTimer) return;
     const tick = async () => {
@@ -1989,7 +2008,8 @@
       // A local window command completes synchronously. Do not fake a busy state.
       applyState(r.state || {...S, busy:true, phase:'thinking', status:'正在理解指令…', status_kind:'thinking',
                               voice_review:false, plan:null, result:null});
-      await refresh();
+      ++viewEpoch;
+      await refreshAfterAction();
     } catch (e) { showError('未收到发送回执，请先核对结果，避免重复执行。'); }
     finally { submitting = false; }
   }
@@ -2003,7 +2023,8 @@
       const r = S.plan?.review_id ? await a.confirm(!!approved, false, S.plan.review_id)
                                   : await a.confirm(!!approved, !!(approved && permanent));
       if (!r?.ok) showError(r?.error || '没有收到确认回执，请检查当前状态');
-      await refresh();
+      ++viewEpoch;
+      await refreshAfterAction();
     } catch (e) { showError('确认失败：' + e.message); }
     finally { confirming = false; }
   }
@@ -2011,7 +2032,7 @@
   async function stopNow() {
     const a = api();
     if (!a) return;
-    try { await a.stop(); await refresh(); }
+    try { await a.stop(); ++viewEpoch; await refreshAfterAction(); }
     catch (e) { showError('停止请求失败，请使用急停快捷键并核对状态。'); }
   }
 
@@ -2516,6 +2537,8 @@
   });
   for (const id of ['cmdInput','compactInput']) $(id).addEventListener('input', () => {
     if (!S) return;
+    // 用户手动改过输入框文字后，输入框内容即用户核对后的文本，可以走 send_review 发送
+    if (S.voice_review) reviewInserted = true;
     const disabled = !!(S.busy || S.voice_recording || S.voice_busy || submitting ||
         (S.voice_review && !reviewInserted) || !$(id).value.trim());
     $('sendBtn').disabled = $('compactSendBtn').disabled = disabled;
