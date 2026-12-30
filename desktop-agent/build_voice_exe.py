@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import shutil
@@ -85,7 +86,12 @@ hiddenimports = [
     'webrtcvad', 'pythoncom', 'pywintypes', 'win32com', 'win32com.client',
     'rpa_backend.screen_overlay', 'screen_overlay', 'audio_resample', 'voice_guard',
     'single_instance', 'task_runner', 'scriptgen', 'tkinter', 'tkinter.font',
-    'sapi_tts', 'canvas_target',
+    'sapi_tts', 'canvas_target', 'voice_caption', 'assistant_cursor',
+    'hotkeys', 'voice_input',
+    # agent.py imports the two UI entry points lazily inside main().  In a
+    # windowed PyInstaller build a missed module only surfaces as a fatal dialog,
+    # so list them explicitly instead of relying on delayed-import analysis.
+    'webui', 'ui',
 ]
 hiddenimports += collect_submodules('comtypes')
 hiddenimports += collect_submodules('uiautomation')
@@ -225,6 +231,23 @@ def main() -> int:
     if r.returncode != 0:
         print(f"[build_voice_exe] PyInstaller failed: exit {r.returncode}", file=sys.stderr)
         return r.returncode
+
+    # Verify the actual PYZ that will be shipped.  This catches a silent
+    # "invalid module" analysis result before staging an installer whose voice
+    # assistant cannot open its WebView2 UI.
+    toc_candidates = sorted(work.glob('*/PYZ-*.toc'))
+    if not toc_candidates:
+        print("[build_voice_exe] PYZ toc missing; cannot verify runtime modules", file=sys.stderr)
+        return 1
+    toc_data = ast.literal_eval(toc_candidates[-1].read_text('utf-8'))
+    pyz_modules = {entry[0] for entry in toc_data[1]}
+    required_modules = (
+        'webui', 'ui', 'voice_caption', 'assistant_cursor', 'hotkeys', 'voice_input',
+    )
+    missing_modules = [name for name in required_modules if name not in pyz_modules]
+    if missing_modules:
+        print(f"[build_voice_exe] runtime modules missing from PYZ: {missing_modules}", file=sys.stderr)
+        return 1
 
     out = dist / PACKAGE_DIR
     gui = out / (VOICE_NAME + '.exe')
