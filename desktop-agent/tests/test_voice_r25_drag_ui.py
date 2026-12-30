@@ -263,6 +263,7 @@ class SnapMiniTests(unittest.TestCase):
         def fake_set(x, y, w, h, **kw):
             sim["calls"].append((int(x), int(y), int(w), int(h)))
             sim["rect"] = [int(x), int(y), int(w), int(h)]
+            return True
         api._set_geometry = fake_set
         return api, sim
 

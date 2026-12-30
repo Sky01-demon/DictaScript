@@ -29,7 +29,7 @@ class CompanionTests(unittest.TestCase):
         api.hwnd = 100
         self.rect = [485, 640, 950, 270]
         api._rect = lambda: tuple(self.rect)
-        api._set_geometry = lambda *a, **kw: self.rect.__setitem__(slice(None), a[:4])
+        api._set_geometry = lambda *a, **kw: self.rect.__setitem__(slice(None), a[:4]) or True
         self.enterContext(mock.patch.object(webui, '_work_area_for_hwnd', return_value=(0, 0, 1920, 1020)))
 
     def test_three_sizes_keep_center_or_pinned_edge_without_rounding_drift(self):
