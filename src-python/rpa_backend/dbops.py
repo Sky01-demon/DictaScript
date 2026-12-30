@@ -33,8 +33,11 @@ class DbError(Exception):
         self.data = data
 
 
+_PG_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
+
+
 def translate_placeholders(db_type: str, sql_text: str) -> str:
-    """把统一占位符 `?` 翻成驱动写法（跳过引号里的问号；postgres/mysql/mssql 都是 %s）。"""
+    """把统一占位符 `?` 翻成驱动写法（跳过字符串、注释、美元引用与 JSON 多字符运算符里的问号）。"""
     t = str(db_type or "sqlite").lower()
     if t == "sqlite":
         return str(sql_text or "")
@@ -61,6 +64,38 @@ def translate_placeholders(db_type: str, sql_text: str) -> str:
             if ch in ("'", '"', "`"):
                 quote = ch
                 out.append(ch)
+            elif ch == "-" and i + 1 < n and s[i + 1] == "-":
+                end = s.find("\n", i + 2)
+                if end == -1:
+                    out.append(s[i:])
+                    i = n
+                    continue
+                out.append(s[i:end])
+                i = end
+                continue
+            elif ch == "/" and i + 1 < n and s[i + 1] == "*":
+                end = s.find("*/", i + 2)
+                if end == -1:
+                    out.append(s[i:])
+                    i = n
+                    continue
+                out.append(s[i:end + 2])
+                i = end + 2
+                continue
+            elif t == "postgres" and ch == "$":
+                m = _PG_DOLLAR_TAG.match(s, i)
+                if m:
+                    tag = m.group(0)
+                    close = s.find(tag, m.end())
+                    stop = n if close == -1 else close + len(tag)
+                    out.append(s[i:stop])
+                    i = stop
+                    continue
+                out.append(ch)
+            elif ch == "?" and i + 1 < n and s[i + 1] in ("|", "&"):
+                out.append(s[i:i + 2])
+                i += 2
+                continue
             elif ch == "?":
                 out.append("%s")
             else:
@@ -224,16 +259,14 @@ def query(handle: str, sql_text: str, params: list | None = None) -> dict:
                             rows.append({str(k): _jsonable(v) for k, v in r.items()})
                         else:
                             rows.append({cols[i] if i < len(cols) else str(i): _jsonable(v) for i, v in enumerate(r)})
-                    return {"rows": rows, "rowCount": len(rows)}
-                affected = cur.rowcount if isinstance(cur.rowcount, int) and cur.rowcount >= 0 else 0
-                if db_type == "sqlite":
+                    result = {"rows": rows, "rowCount": len(rows)}
+                else:
+                    affected = cur.rowcount if isinstance(cur.rowcount, int) and cur.rowcount >= 0 else 0
+                    result = {"rowCount": affected, "affected": affected}
+                # sqlite / pg8000 默认手动事务：含 RETURNING 的写语句也会带结果集，必须同样提交
+                if db_type in ("sqlite", "postgres"):
                     conn.commit()
-                elif db_type == "postgres":
-                    try:
-                        conn.commit()
-                    except Exception:
-                        pass
-                return {"rowCount": affected, "affected": affected}
+                return result
             finally:
                 try:
                     cur.close()
@@ -243,8 +276,7 @@ def query(handle: str, sql_text: str, params: list | None = None) -> dict:
             raise
         except Exception as exc:  # noqa: BLE001
             try:
-                if db_type == "sqlite":
-                    conn.rollback()
+                conn.rollback()
             except Exception:
                 pass
             raise DbError("db_query_failed", f"执行 SQL 失败：{exc}")
