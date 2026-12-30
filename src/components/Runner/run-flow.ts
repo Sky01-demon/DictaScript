@@ -85,8 +85,8 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
     typeof v === 'number' ? 'number'
       : typeof v === 'boolean' ? 'boolean'
         : Array.isArray(v) ? 'array'
-          : (v && typeof v === 'object' && v.pageId === 'string') ? 'page'
-            : (v && typeof v === 'object' && v.selector === 'string') ? 'element'
+          : (v && typeof v === 'object' && typeof v.pageId === 'string') ? 'page'
+            : (v && typeof v === 'object' && typeof v.selector === 'string') ? 'element'
               : (v && typeof v === 'object') ? 'object'
                 : 'string';
 
@@ -115,8 +115,11 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
       },
       onNodeComplete: (nodeId, result) => {
         // 用户中途停止时，正在等待/被 abort 的节点不应再被记成「成功完成」
-        if (engine.wasStopped()) return;
-        addLog({ level: 'success', message: `✅ 完成: ${labelOf(nodeId)}`, nodeId });
+        if (engine.wasStopped() || current !== engine) return;
+        const failed = !!(result && typeof result === 'object' && (result as any).success === false);
+        addLog(failed
+          ? { level: 'warn', message: `⚠️ 未成功: ${labelOf(nodeId)}${(result as any)?.error ? ' - ' + (result as any).error : ''}`, nodeId }
+          : { level: 'success', message: `✅ 完成: ${labelOf(nodeId)}`, nodeId });
         // 把节点输出写进「输出结果」页签：以前组件明明返回了值，界面上却看不到
         const node = freshNodes.find(n => n.id === nodeId);
         const activityType = (node?.data as any)?.activityType || '';
@@ -131,7 +134,7 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
           nodeId,
           label: labelOf(nodeId),
           activityType,
-          status: 'ok',
+          status: failed ? 'error' : 'ok',
           output,
           variables: vars,
           startedAt: nodeStarts.get(nodeId) || Date.now(),
@@ -164,6 +167,7 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
         addLog({ level, message, nodeId });
       },
       onVariableChange: (name, value) => {
+        if (current !== engine) return;
         // Sync runtime variables back to the store
         // 每个节点执行完，引擎会把所有输出自动存成 `<组件类型>_<输出名>` 变量（如 browser_getPage_page）。
         // 这些是引擎内部变量，不该灌进用户变量面板 —— 之前全量回写，跑一次流程面板里多出几十条噪声变量。
@@ -193,6 +197,8 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
     });
 
     flushVarUpdates(); // 把防抖窗口里最后一轮变量值落到面板
+    // 已被新一次运行取代的旧运行收尾，不能改写当前状态栏或新引擎引用
+    if (current !== engine) return;
     // engine.run() 内部会接住 STOP_REQUESTED 后正常 resolve。不能在这里无条件
     // 设成 completed，否则用户刚点停止，状态先变「已完成」再变「就绪」。
     if (engine.wasStopped()) {
@@ -205,14 +211,17 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
     flushVarUpdates(); // 异常停止同样要落盘，面板不缺最后一截
     const live = useUIStore.getState();
     if (err.message !== 'STOP_REQUESTED' && err.message !== 'PAUSE_REQUESTED') {
+      if (current !== engine) return;
       live.addLog({ level: 'error', message: `❌ 运行失败: ${err.message}` });
-      if (live.runStatus === 'running') live.setRunStatus('error');
+      if (live.runStatus === 'running' || live.runStatus === 'paused') live.setRunStatus('error');
     }
   } finally {
-    current = null;
-    useUIStore.getState().setIsPaused(false);
-    // 单步模式跑完就退出，否则下一次点「运行」会莫名其妙停在第一个节点
-    if (stepMode) setStepMode(false);
+    if (current === engine) {
+      current = null;
+      useUIStore.getState().setIsPaused(false);
+      // 单步模式跑完就退出，否则下一次点「运行」会莫名其妙停在第一个节点
+      if (stepMode) setStepMode(false);
+    }
   }
 }
 
