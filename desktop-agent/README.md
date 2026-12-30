@@ -1,8 +1,8 @@
 # DictaScript 语音助手（desktop-agent）
 
-Windows 上的独立语音桌面助手：语音/文字指令 → 识别与规划 → 风险门/确认 → 执行 → 审计。可独立于主平台运行，默认复用主平台的 AI 配置；支持本机 SenseVoice 语音识别（需自行取得模型）与可选的云端/本机视觉模型。
+Windows 上的独立语音桌面助手：语音/文字指令 → 识别与规划 → 风险门/确认 → 执行 → 审计。可独立于主平台运行，默认复用主平台的 AI 配置；支持本机 SenseVoice 语音识别（Release 安装包已随附模型；从源码运行或自行构建时需自行准备模型）与可选的云端/本机视觉模型。
 
-> r49 本地版：使用合成窗口、模拟网页及网络响应做离线回归，**没有代用户登录微信或访问真实购物网站验证**。不要把测试开关用于生产；分发前请自行核对模型与第三方组件的许可。
+> r49 本地版：使用合成窗口、模拟网页及网络响应做离线回归，**没有代用户登录微信或访问真实购物网站验证**。不要把测试开关用于生产；模型与第三方组件的许可材料见 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) 与 [licenses/README.md](../licenses/README.md)。
 
 ## 常用口令
 
@@ -40,7 +40,7 @@ Windows 上的独立语音桌面助手：语音/文字指令 → 识别与规划
 .\src-python\.venv\Scripts\python.exe -B desktop-agent\agent.py "打开计算器"
 ```
 
-独立 EXE（`DictaScript 语音助手.exe` / `DictaScript-Voice-CLI.exe`）由 `desktop-agent/build_voice_exe.py` 构建，模型不随仓库分发；构建参数见该脚本头部说明。
+独立 EXE（`DictaScript 语音助手.exe` / `DictaScript-Voice-CLI.exe`）由 `desktop-agent/build_voice_exe.py` 构建；模型不随源码仓库分发，Release 安装包已包含模型，源码构建需通过 `--model-dir`/`RPA_VOICE_MODEL_DIR` 提供模型目录。构建参数见该脚本头部说明。
 
 ## 配置与数据
 
@@ -70,7 +70,7 @@ Windows 上的独立语音桌面助手：语音/文字指令 → 识别与规划
 
 - `build_voice_exe.py` 使用 PyInstaller（通过 `RPA_PYI_LIB`/`--pyi-lib` 指定工具链）与 `RPA_VOICE_MODEL_DIR`（或 `--model-dir`）指定的模型目录；`--no-stage` 只构建不覆盖 `release-voice`。
 - r41 已把 `PyInstaller`、`altgraph`、`pefile`、`win32ctypes`、`setuptools` 排除出语音 PYZ；语音包不包含 pynput。
-- 模型文件许可、第三方组件与构建工具合规见 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)。
+- 模型文件许可、第三方组件与构建工具合规见 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) 与 [licenses/README.md](../licenses/README.md)。
 
 ## 目录
 

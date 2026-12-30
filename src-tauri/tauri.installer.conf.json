@@ -12,7 +12,11 @@
     "resources": {
       "../src-python/dist/runtime/": "runtime/",
       "../release-voice/DictaScript-Voice/": "voice-assistant/",
-      "../release-tauri/WebView2Loader.dll": "WebView2Loader.dll"
+      "../release-tauri/WebView2Loader.dll": "WebView2Loader.dll",
+      "../LICENSE": "LICENSE",
+      "../NOTICE": "NOTICE",
+      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
+      "../licenses/": "licenses/"
     },
     "windows": {
       "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },

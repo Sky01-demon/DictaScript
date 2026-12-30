@@ -1,0 +1,235 @@
+name,version,license,repository,source
+adler2,2.0.1,0BSD OR MIT OR Apache-2.0,https://github.com/oyvindln/adler2,registry+https://github.com/rust-lang/crates.io-index
+aho-corasick,1.1.5,Unlicense OR MIT,https://github.com/BurntSushi/aho-corasick,registry+https://github.com/rust-lang/crates.io-index
+alloc-no-stdlib,3.0.0,BSD-3-Clause,https://github.com/dropbox/rust-alloc-no-stdlib,registry+https://github.com/rust-lang/crates.io-index
+alloc-stdlib,0.3.0,BSD-3-Clause,https://github.com/dropbox/rust-alloc-no-stdlib,registry+https://github.com/rust-lang/crates.io-index
+anyhow,1.0.105,MIT OR Apache-2.0,https://github.com/dtolnay/anyhow,registry+https://github.com/rust-lang/crates.io-index
+autocfg,1.5.2,Apache-2.0 OR MIT,https://github.com/cuviper/autocfg,registry+https://github.com/rust-lang/crates.io-index
+base64,0.23.1,MIT OR Apache-2.0,https://github.com/marshallpierce/rust-base64,registry+https://github.com/rust-lang/crates.io-index
+bit-set,0.11.1,Apache-2.0 OR MIT,https://github.com/contain-rs/bit-vec,registry+https://github.com/rust-lang/crates.io-index
+bit-vec,0.10.2,Apache-2.0 OR MIT,https://github.com/contain-rs/bit-vec,registry+https://github.com/rust-lang/crates.io-index
+bitflags,2.13.2,MIT OR Apache-2.0,https://github.com/bitflags/bitflags,registry+https://github.com/rust-lang/crates.io-index
+block-buffer,0.12.2,MIT OR Apache-2.0,https://github.com/RustCrypto/utils,registry+https://github.com/rust-lang/crates.io-index
+brotli,9.1.5,BSD-3-Clause AND MIT,https://github.com/dropbox/rust-brotli,registry+https://github.com/rust-lang/crates.io-index
+brotli-decompressor,6.4.2,BSD-3-Clause/MIT,https://github.com/dropbox/rust-brotli-decompressor,registry+https://github.com/rust-lang/crates.io-index
+byteorder,1.5.1,Unlicense OR MIT,https://github.com/BurntSushi/byteorder,registry+https://github.com/rust-lang/crates.io-index
+bytes,1.12.2,MIT,https://github.com/tokio-rs/bytes,registry+https://github.com/rust-lang/crates.io-index
+camino,1.2.6,MIT OR Apache-2.0,https://github.com/camino-rs/camino,registry+https://github.com/rust-lang/crates.io-index
+cargo-platform,0.3.3,MIT OR Apache-2.0,https://github.com/rust-lang/cargo,registry+https://github.com/rust-lang/crates.io-index
+cargo_metadata,0.23.1,MIT,https://github.com/oli-obk/cargo_metadata,registry+https://github.com/rust-lang/crates.io-index
+cargo_toml,1.0.1,Apache-2.0 OR MIT,https://gitlab.com/lib.rs/cargo_toml,registry+https://github.com/rust-lang/crates.io-index
+cc,1.14.0,MIT OR Apache-2.0,https://github.com/rust-lang/cc-rs,registry+https://github.com/rust-lang/crates.io-index
+cfb,0.14.0,MIT,https://github.com/mdsteele/rust-cfb,registry+https://github.com/rust-lang/crates.io-index
+cfg-if,1.0.5,MIT OR Apache-2.0,https://github.com/rust-lang/cfg-if,registry+https://github.com/rust-lang/crates.io-index
+const-oid,0.10.3,Apache-2.0 OR MIT,https://github.com/RustCrypto/formats,registry+https://github.com/rust-lang/crates.io-index
+cookie,0.18.4,MIT OR Apache-2.0,https://github.com/SergioBenitez/cookie-rs,registry+https://github.com/rust-lang/crates.io-index
+cpufeatures,0.3.2,MIT OR Apache-2.0,https://github.com/RustCrypto/utils,registry+https://github.com/rust-lang/crates.io-index
+crc32fast,1.5.6,MIT OR Apache-2.0,https://github.com/srijs/rust-crc32fast,registry+https://github.com/rust-lang/crates.io-index
+crossbeam-channel,0.5.17,MIT OR Apache-2.0,https://github.com/crossbeam-rs/crossbeam,registry+https://github.com/rust-lang/crates.io-index
+crossbeam-utils,0.8.23,MIT OR Apache-2.0,https://github.com/crossbeam-rs/crossbeam,registry+https://github.com/rust-lang/crates.io-index
+crypto-common,0.2.2,MIT OR Apache-2.0,https://github.com/RustCrypto/traits,registry+https://github.com/rust-lang/crates.io-index
+cssparser,0.38.0,MPL-2.0,https://github.com/servo/rust-cssparser,registry+https://github.com/rust-lang/crates.io-index
+cssparser-macros,0.7.1,MPL-2.0,https://github.com/servo/rust-cssparser,registry+https://github.com/rust-lang/crates.io-index
+ctor,1.0.14,Apache-2.0 OR MIT,https://github.com/mmastrac/linktime,registry+https://github.com/rust-lang/crates.io-index
+darling,0.24.1,MIT,https://github.com/TedDriggs/darling,registry+https://github.com/rust-lang/crates.io-index
+darling_core,0.24.1,MIT,https://github.com/TedDriggs/darling,registry+https://github.com/rust-lang/crates.io-index
+darling_macro,0.24.1,MIT,https://github.com/TedDriggs/darling,registry+https://github.com/rust-lang/crates.io-index
+deranged,0.5.9,MIT OR Apache-2.0,https://github.com/jhpratt/deranged,registry+https://github.com/rust-lang/crates.io-index
+derive_more,2.1.1,MIT,https://github.com/JelteF/derive_more,registry+https://github.com/rust-lang/crates.io-index
+derive_more-impl,2.1.1,MIT,https://github.com/JelteF/derive_more,registry+https://github.com/rust-lang/crates.io-index
+digest,0.11.3,MIT OR Apache-2.0,https://github.com/RustCrypto/traits,registry+https://github.com/rust-lang/crates.io-index
+dirs,7.0.0,MIT OR Apache-2.0,https://codeberg.org/dirs/dirs-rs,registry+https://github.com/rust-lang/crates.io-index
+dirs-sys,0.5.0,MIT OR Apache-2.0,https://github.com/dirs-dev/dirs-sys-rs,registry+https://github.com/rust-lang/crates.io-index
+displaydoc,0.2.7,MIT OR Apache-2.0,https://github.com/yaahc/displaydoc,registry+https://github.com/rust-lang/crates.io-index
+dom_query,0.30.0,MIT,https://github.com/niklak/dom_query,registry+https://github.com/rust-lang/crates.io-index
+dpi,0.1.2,Apache-2.0 AND MIT,https://github.com/rust-windowing/winit,registry+https://github.com/rust-lang/crates.io-index
+dtoa,1.0.11,MIT OR Apache-2.0,https://github.com/dtolnay/dtoa,registry+https://github.com/rust-lang/crates.io-index
+dtoa-short,0.3.5,MPL-2.0,https://github.com/upsuper/dtoa-short,registry+https://github.com/rust-lang/crates.io-index
+dunce,1.0.5,CC0-1.0 OR MIT-0 OR Apache-2.0,https://gitlab.com/kornelski/dunce,registry+https://github.com/rust-lang/crates.io-index
+dyn-clone,1.0.20,MIT OR Apache-2.0,https://github.com/dtolnay/dyn-clone,registry+https://github.com/rust-lang/crates.io-index
+embed-resource,3.0.12,MIT,https://github.com/nabijaczleweli/rust-embed-resource,registry+https://github.com/rust-lang/crates.io-index
+equivalent,1.0.3,Apache-2.0 OR MIT,https://github.com/indexmap-rs/equivalent,registry+https://github.com/rust-lang/crates.io-index
+erased-serde,0.4.11,MIT OR Apache-2.0,https://github.com/dtolnay/erased-serde,registry+https://github.com/rust-lang/crates.io-index
+fastrand,2.5.0,Apache-2.0 OR MIT,https://github.com/smol-rs/fastrand,registry+https://github.com/rust-lang/crates.io-index
+fdeflate,0.3.7,MIT OR Apache-2.0,https://github.com/image-rs/fdeflate,registry+https://github.com/rust-lang/crates.io-index
+find-msvc-tools,0.1.18,MIT OR Apache-2.0,https://github.com/rust-lang/cc-rs,registry+https://github.com/rust-lang/crates.io-index
+flate2,1.1.11,MIT OR Apache-2.0,https://github.com/rust-lang/flate2-rs,registry+https://github.com/rust-lang/crates.io-index
+fnv,1.0.7,Apache-2.0 / MIT,https://github.com/servo/rust-fnv,registry+https://github.com/rust-lang/crates.io-index
+foldhash,0.2.0,Zlib,https://github.com/orlp/foldhash,registry+https://github.com/rust-lang/crates.io-index
+form_urlencoded,1.2.3,MIT OR Apache-2.0,https://github.com/servo/rust-url,registry+https://github.com/rust-lang/crates.io-index
+futures-core,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,registry+https://github.com/rust-lang/crates.io-index
+futures-io,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,registry+https://github.com/rust-lang/crates.io-index
+futures-macro,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,registry+https://github.com/rust-lang/crates.io-index
+futures-sink,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,registry+https://github.com/rust-lang/crates.io-index
+futures-task,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,registry+https://github.com/rust-lang/crates.io-index
+futures-util,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,registry+https://github.com/rust-lang/crates.io-index
+getrandom,0.3.4,MIT OR Apache-2.0,https://github.com/rust-random/getrandom,registry+https://github.com/rust-lang/crates.io-index
+getrandom,0.4.4,MIT OR Apache-2.0,https://github.com/rust-random/getrandom,registry+https://github.com/rust-lang/crates.io-index
+glob,0.3.4,MIT OR Apache-2.0,https://github.com/rust-lang/glob,registry+https://github.com/rust-lang/crates.io-index
+hashbrown,0.12.3,MIT OR Apache-2.0,https://github.com/rust-lang/hashbrown,registry+https://github.com/rust-lang/crates.io-index
+hashbrown,0.17.2,MIT OR Apache-2.0,https://github.com/rust-lang/hashbrown,registry+https://github.com/rust-lang/crates.io-index
+heck,0.5.0,MIT OR Apache-2.0,https://github.com/withoutboats/heck,registry+https://github.com/rust-lang/crates.io-index
+html5ever,0.40.1,MIT OR Apache-2.0,https://github.com/servo/html5ever,registry+https://github.com/rust-lang/crates.io-index
+http,1.6.0,MIT OR Apache-2.0,https://github.com/hyperium/http,registry+https://github.com/rust-lang/crates.io-index
+hybrid-array,0.4.16,MIT OR Apache-2.0,https://github.com/RustCrypto/hybrid-array,registry+https://github.com/rust-lang/crates.io-index
+ico,0.6.0,MIT,https://github.com/mdsteele/rust-ico,registry+https://github.com/rust-lang/crates.io-index
+icu_collections,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+icu_locale_core,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+icu_normalizer,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+icu_normalizer_data,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+icu_properties,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+icu_properties_data,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+icu_provider,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+ident_case,1.0.1,MIT/Apache-2.0,https://github.com/TedDriggs/ident_case,registry+https://github.com/rust-lang/crates.io-index
+idna,1.1.0,MIT OR Apache-2.0,https://github.com/servo/rust-url/,registry+https://github.com/rust-lang/crates.io-index
+idna_adapter,1.2.2,Apache-2.0 OR MIT,https://github.com/hsivonen/idna_adapter,registry+https://github.com/rust-lang/crates.io-index
+indexmap,1.9.3,Apache-2.0 OR MIT,https://github.com/bluss/indexmap,registry+https://github.com/rust-lang/crates.io-index
+indexmap,2.15.0,Apache-2.0 OR MIT,https://github.com/indexmap-rs/indexmap,registry+https://github.com/rust-lang/crates.io-index
+infer,0.22.0,MIT,https://github.com/bojand/infer,registry+https://github.com/rust-lang/crates.io-index
+itoa,1.0.19,MIT OR Apache-2.0,https://github.com/dtolnay/itoa,registry+https://github.com/rust-lang/crates.io-index
+json-patch,5.0.0,MIT/Apache-2.0,https://github.com/idubrov/json-patch,registry+https://github.com/rust-lang/crates.io-index
+jsonptr,0.8.2,MIT OR Apache-2.0,https://github.com/chanced/jsonptr,registry+https://github.com/rust-lang/crates.io-index
+keyboard-types,0.8.3,MIT OR Apache-2.0,https://github.com/rust-windowing/keyboard-types,registry+https://github.com/rust-lang/crates.io-index
+libc,0.2.191,MIT OR Apache-2.0,https://github.com/rust-lang/libc,registry+https://github.com/rust-lang/crates.io-index
+litemap,0.8.3,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+lock_api,0.4.14,MIT OR Apache-2.0,https://github.com/Amanieu/parking_lot,registry+https://github.com/rust-lang/crates.io-index
+log,0.4.35,MIT OR Apache-2.0,https://github.com/rust-lang/log,registry+https://github.com/rust-lang/crates.io-index
+markup5ever,0.40.0,MIT OR Apache-2.0,https://github.com/servo/html5ever,registry+https://github.com/rust-lang/crates.io-index
+memchr,2.8.4,Unlicense OR MIT,https://github.com/BurntSushi/memchr,registry+https://github.com/rust-lang/crates.io-index
+mime,0.3.18,MIT OR Apache-2.0,https://github.com/hyperium/mime,registry+https://github.com/rust-lang/crates.io-index
+miniz_oxide,0.8.9,MIT OR Zlib OR Apache-2.0,https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide,registry+https://github.com/rust-lang/crates.io-index
+miniz_oxide,0.9.1,MIT OR Zlib OR Apache-2.0,https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide,registry+https://github.com/rust-lang/crates.io-index
+mio,1.2.6,MIT,https://github.com/tokio-rs/mio,registry+https://github.com/rust-lang/crates.io-index
+muda,0.22.2,Apache-2.0 OR MIT,https://github.com/tauri-apps/muda,registry+https://github.com/rust-lang/crates.io-index
+new_debug_unreachable,1.0.6,MIT,https://github.com/mbrubeck/rust-debug-unreachable,registry+https://github.com/rust-lang/crates.io-index
+num-conv,0.2.2,MIT OR Apache-2.0,https://github.com/jhpratt/num-conv,registry+https://github.com/rust-lang/crates.io-index
+option-ext,0.2.0,MPL-2.0,https://github.com/soc/option-ext.git,registry+https://github.com/rust-lang/crates.io-index
+parking_lot,0.12.5,MIT OR Apache-2.0,https://github.com/Amanieu/parking_lot,registry+https://github.com/rust-lang/crates.io-index
+parking_lot_core,0.9.12,MIT OR Apache-2.0,https://github.com/Amanieu/parking_lot,registry+https://github.com/rust-lang/crates.io-index
+percent-encoding,2.3.2,MIT OR Apache-2.0,https://github.com/servo/rust-url/,registry+https://github.com/rust-lang/crates.io-index
+phf,0.14.0,MIT,https://github.com/rust-phf/rust-phf,registry+https://github.com/rust-lang/crates.io-index
+phf_codegen,0.14.0,MIT,https://github.com/rust-phf/rust-phf,registry+https://github.com/rust-lang/crates.io-index
+phf_generator,0.14.0,MIT,https://github.com/rust-phf/rust-phf,registry+https://github.com/rust-lang/crates.io-index
+phf_macros,0.14.0,MIT,https://github.com/rust-phf/rust-phf,registry+https://github.com/rust-lang/crates.io-index
+phf_shared,0.14.0,MIT,https://github.com/rust-phf/rust-phf,registry+https://github.com/rust-lang/crates.io-index
+pin-project-lite,0.2.19,Apache-2.0 OR MIT,https://github.com/taiki-e/pin-project-lite,registry+https://github.com/rust-lang/crates.io-index
+plist,1.10.5,MIT,https://github.com/ebarnard/rust-plist/,registry+https://github.com/rust-lang/crates.io-index
+png,0.18.1,MIT OR Apache-2.0,https://github.com/image-rs/image-png,registry+https://github.com/rust-lang/crates.io-index
+potential_utf,0.1.6,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+powerfmt,0.2.1,MIT OR Apache-2.0,https://github.com/jhpratt/powerfmt,registry+https://github.com/rust-lang/crates.io-index
+precomputed-hash,0.1.1,MIT,https://github.com/emilio/precomputed-hash,registry+https://github.com/rust-lang/crates.io-index
+proc-macro2,1.0.107,MIT OR Apache-2.0,https://github.com/dtolnay/proc-macro2,registry+https://github.com/rust-lang/crates.io-index
+quick-xml,0.42.0,MIT,https://github.com/tafia/quick-xml,registry+https://github.com/rust-lang/crates.io-index
+quote,1.0.47,MIT OR Apache-2.0,https://github.com/dtolnay/quote,registry+https://github.com/rust-lang/crates.io-index
+raw-window-handle,0.6.2,MIT OR Apache-2.0 OR Zlib,https://github.com/rust-windowing/raw-window-handle,registry+https://github.com/rust-lang/crates.io-index
+regex,1.13.2,MIT OR Apache-2.0,https://github.com/rust-lang/regex,registry+https://github.com/rust-lang/crates.io-index
+regex-automata,0.4.19,MIT OR Apache-2.0,https://github.com/rust-lang/regex,registry+https://github.com/rust-lang/crates.io-index
+regex-syntax,0.8.12,MIT OR Apache-2.0,https://github.com/rust-lang/regex,registry+https://github.com/rust-lang/crates.io-index
+rustc-hash,2.1.4,Apache-2.0 OR MIT,https://github.com/rust-lang/rustc-hash,registry+https://github.com/rust-lang/crates.io-index
+rustc_version,0.4.1,MIT OR Apache-2.0,https://github.com/djc/rustc-version-rs,registry+https://github.com/rust-lang/crates.io-index
+same-file,1.0.6,Unlicense/MIT,https://github.com/BurntSushi/same-file,registry+https://github.com/rust-lang/crates.io-index
+schemars,0.8.22,MIT,https://github.com/GREsau/schemars,registry+https://github.com/rust-lang/crates.io-index
+schemars_derive,0.8.22,MIT,https://github.com/GREsau/schemars,registry+https://github.com/rust-lang/crates.io-index
+scopeguard,1.2.0,MIT OR Apache-2.0,https://github.com/bluss/scopeguard,registry+https://github.com/rust-lang/crates.io-index
+selectors,0.41.0,MPL-2.0,https://github.com/servo/stylo,registry+https://github.com/rust-lang/crates.io-index
+semver,1.0.28,MIT OR Apache-2.0,https://github.com/dtolnay/semver,registry+https://github.com/rust-lang/crates.io-index
+serde,1.0.230,MIT OR Apache-2.0,https://github.com/serde-rs/serde,registry+https://github.com/rust-lang/crates.io-index
+serde-untagged,0.1.9,MIT OR Apache-2.0,https://github.com/dtolnay/serde-untagged,registry+https://github.com/rust-lang/crates.io-index
+serde_core,1.0.230,MIT OR Apache-2.0,https://github.com/serde-rs/serde,registry+https://github.com/rust-lang/crates.io-index
+serde_derive,1.0.230,MIT OR Apache-2.0,https://github.com/serde-rs/serde,registry+https://github.com/rust-lang/crates.io-index
+serde_derive_internals,0.29.1,MIT OR Apache-2.0,https://github.com/serde-rs/serde,registry+https://github.com/rust-lang/crates.io-index
+serde_json,1.0.157,MIT OR Apache-2.0,https://github.com/serde-rs/json,registry+https://github.com/rust-lang/crates.io-index
+serde_repr,0.1.21,MIT OR Apache-2.0,https://github.com/dtolnay/serde-repr,registry+https://github.com/rust-lang/crates.io-index
+serde_spanned,1.1.3,MIT OR Apache-2.0,https://github.com/toml-rs/toml,registry+https://github.com/rust-lang/crates.io-index
+serde_with,3.25.0,MIT OR Apache-2.0,https://github.com/jonasbb/serde_with/,registry+https://github.com/rust-lang/crates.io-index
+serde_with_macros,3.25.0,MIT OR Apache-2.0,https://github.com/jonasbb/serde_with/,registry+https://github.com/rust-lang/crates.io-index
+serialize-to-javascript,0.1.2,MIT OR Apache-2.0,https://github.com/chippers/serialize-to-javascript,registry+https://github.com/rust-lang/crates.io-index
+serialize-to-javascript-impl,0.1.2,MIT OR Apache-2.0,https://github.com/chippers/serialize-to-javascript,registry+https://github.com/rust-lang/crates.io-index
+servo_arc,0.5.0,MIT OR Apache-2.0,https://github.com/servo/stylo,registry+https://github.com/rust-lang/crates.io-index
+sha2,0.11.3,MIT OR Apache-2.0,https://github.com/RustCrypto/hashes,registry+https://github.com/rust-lang/crates.io-index
+shlex,2.0.1,MIT OR Apache-2.0,https://github.com/comex/rust-shlex,registry+https://github.com/rust-lang/crates.io-index
+simd-adler32,0.3.10,MIT,https://github.com/mcountryman/simd-adler32,registry+https://github.com/rust-lang/crates.io-index
+siphasher,1.0.5,MIT OR Apache-2.0,https://github.com/jedisct1/rust-siphash,registry+https://github.com/rust-lang/crates.io-index
+slab,0.4.12,MIT,https://github.com/tokio-rs/slab,registry+https://github.com/rust-lang/crates.io-index
+smallvec,1.16.6,MIT OR Apache-2.0,https://github.com/smallvec/smallvec,registry+https://github.com/rust-lang/crates.io-index
+socket2,0.6.7,MIT OR Apache-2.0,https://github.com/rust-lang/socket2,registry+https://github.com/rust-lang/crates.io-index
+stable_deref_trait,1.2.1,MIT OR Apache-2.0,https://github.com/storyyeller/stable_deref_trait,registry+https://github.com/rust-lang/crates.io-index
+static_vcruntime,3.0.0,MIT OR Apache-2.0 OR Zlib,https://github.com/ChrisDenton/static_vcruntime,registry+https://github.com/rust-lang/crates.io-index
+string_cache,0.11.0,MIT OR Apache-2.0,https://github.com/servo/string-cache,registry+https://github.com/rust-lang/crates.io-index
+string_cache_codegen,0.11.2,MIT OR Apache-2.0,https://github.com/servo/string-cache,registry+https://github.com/rust-lang/crates.io-index
+strsim,0.11.1,MIT,https://github.com/rapidfuzz/strsim-rs,registry+https://github.com/rust-lang/crates.io-index
+strum,0.28.0,MIT,https://github.com/Peternator7/strum,registry+https://github.com/rust-lang/crates.io-index
+strum_macros,0.28.0,MIT,https://github.com/Peternator7/strum,registry+https://github.com/rust-lang/crates.io-index
+syn,2.0.119,MIT OR Apache-2.0,https://github.com/dtolnay/syn,registry+https://github.com/rust-lang/crates.io-index
+syn,3.0.10,MIT OR Apache-2.0,https://github.com/dtolnay/syn,registry+https://github.com/rust-lang/crates.io-index
+synstructure,0.14.0,MIT,https://github.com/mystor/synstructure,registry+https://github.com/rust-lang/crates.io-index
+tao,0.38.0,Apache-2.0,https://github.com/tauri-apps/tao,registry+https://github.com/rust-lang/crates.io-index
+tauri,2.13.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-build,2.8.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-codegen,2.8.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-macros,2.8.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-plugin,2.8.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-runtime,2.13.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-runtime-wry,2.14.0,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-utils,2.11.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri,registry+https://github.com/rust-lang/crates.io-index
+tauri-winres,0.3.7,MIT,https://github.com/tauri-apps/winres,registry+https://github.com/rust-lang/crates.io-index
+tendril,0.5.1,MIT OR Apache-2.0,https://github.com/servo/html5ever,registry+https://github.com/rust-lang/crates.io-index
+thiserror,2.0.21,MIT OR Apache-2.0,https://github.com/dtolnay/thiserror,registry+https://github.com/rust-lang/crates.io-index
+thiserror-impl,2.0.21,MIT OR Apache-2.0,https://github.com/dtolnay/thiserror,registry+https://github.com/rust-lang/crates.io-index
+time,0.3.55,MIT OR Apache-2.0,https://github.com/time-rs/time,registry+https://github.com/rust-lang/crates.io-index
+time-core,0.1.9,MIT OR Apache-2.0,https://github.com/time-rs/time,registry+https://github.com/rust-lang/crates.io-index
+time-macros,0.2.32,MIT OR Apache-2.0,https://github.com/time-rs/time,registry+https://github.com/rust-lang/crates.io-index
+tinystr,0.8.5,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+tokio,1.54.2,MIT,https://github.com/tokio-rs/tokio,registry+https://github.com/rust-lang/crates.io-index
+tokio-macros,2.7.2,MIT,https://github.com/tokio-rs/tokio,registry+https://github.com/rust-lang/crates.io-index
+tokio-util,0.7.20,MIT,https://github.com/tokio-rs/tokio,registry+https://github.com/rust-lang/crates.io-index
+toml,1.2.3+spec-1.1.0,MIT OR Apache-2.0,https://github.com/toml-rs/toml,registry+https://github.com/rust-lang/crates.io-index
+toml_datetime,1.1.3+spec-1.1.0,MIT OR Apache-2.0,https://github.com/toml-rs/toml,registry+https://github.com/rust-lang/crates.io-index
+toml_parser,1.1.7+spec-1.1.0,MIT OR Apache-2.0,https://github.com/toml-rs/toml,registry+https://github.com/rust-lang/crates.io-index
+toml_writer,1.2.0+spec-1.1.0,MIT OR Apache-2.0,https://github.com/toml-rs/toml,registry+https://github.com/rust-lang/crates.io-index
+tray-icon,0.27.0,MIT OR Apache-2.0,https://github.com/tauri-apps/tray-icon,registry+https://github.com/rust-lang/crates.io-index
+typeid,1.0.3,MIT OR Apache-2.0,https://github.com/dtolnay/typeid,registry+https://github.com/rust-lang/crates.io-index
+typenum,1.20.1,MIT OR Apache-2.0,https://github.com/paholg/typenum,registry+https://github.com/rust-lang/crates.io-index
+unicode-ident,1.0.27,(MIT OR Apache-2.0) AND Unicode-3.0,https://github.com/dtolnay/unicode-ident,registry+https://github.com/rust-lang/crates.io-index
+unicode-segmentation,1.14.0,MIT OR Apache-2.0,https://github.com/unicode-rs/unicode-segmentation,registry+https://github.com/rust-lang/crates.io-index
+url,2.5.9,MIT OR Apache-2.0,https://github.com/servo/rust-url,registry+https://github.com/rust-lang/crates.io-index
+urlpattern,0.6.0,MIT,https://github.com/denoland/rust-urlpattern,registry+https://github.com/rust-lang/crates.io-index
+utf8_iter,1.1.0,Apache-2.0 OR MIT,https://github.com/hsivonen/utf8_iter,registry+https://github.com/rust-lang/crates.io-index
+utf_types,1.0.0,Apache-2.0 OR MIT,https://github.com/hsivonen/utf_types,registry+https://github.com/rust-lang/crates.io-index
+uuid,1.29.3,Apache-2.0 OR MIT,https://github.com/uuid-rs/uuid,registry+https://github.com/rust-lang/crates.io-index
+version_check,0.9.5,MIT/Apache-2.0,https://github.com/SergioBenitez/version_check,registry+https://github.com/rust-lang/crates.io-index
+walkdir,2.5.1,Unlicense/MIT,https://github.com/BurntSushi/walkdir,registry+https://github.com/rust-lang/crates.io-index
+web-time,1.1.0,MIT OR Apache-2.0,https://github.com/daxpedda/web-time,registry+https://github.com/rust-lang/crates.io-index
+web_atoms,0.3.0,MIT OR Apache-2.0,https://github.com/servo/html5ever,registry+https://github.com/rust-lang/crates.io-index
+webview2-com,0.39.1,MIT,https://github.com/wravery/webview2-rs,registry+https://github.com/rust-lang/crates.io-index
+webview2-com-macros,0.8.1,MIT,https://github.com/wravery/webview2-rs,registry+https://github.com/rust-lang/crates.io-index
+webview2-com-sys,0.39.1,MIT,https://github.com/wravery/webview2-rs,registry+https://github.com/rust-lang/crates.io-index
+winapi-util,0.1.11,Unlicense OR MIT,https://github.com/BurntSushi/winapi-util,registry+https://github.com/rust-lang/crates.io-index
+window-vibrancy,0.8.1,Apache-2.0 OR MIT,https://github.com/tauri-apps/tauri-plugin-vibrancy,registry+https://github.com/rust-lang/crates.io-index
+windows,0.62.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-collections,0.3.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-core,0.62.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-future,0.3.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-implement,0.60.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-interface,0.59.3,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-link,0.101.0,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-link,0.2.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-numerics,0.3.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-result,0.4.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-strings,0.5.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-sys,0.101.0,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-sys,0.61.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-threading,0.2.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+windows-version,0.1.7,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,registry+https://github.com/rust-lang/crates.io-index
+winnow,1.0.5,MIT,https://github.com/winnow-rs/winnow,registry+https://github.com/rust-lang/crates.io-index
+writeable,0.6.4,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+wry,0.58.2,Apache-2.0 OR MIT,https://github.com/tauri-apps/wry,registry+https://github.com/rust-lang/crates.io-index
+yoke,0.8.4,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+yoke-derive,0.8.4,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+zerofrom,0.1.8,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+zerofrom-derive,0.1.8,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+zerotrie,0.2.5,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+zerovec,0.11.9,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+zerovec-derive,0.11.7,Unicode-3.0,https://github.com/unicode-org/icu4x,registry+https://github.com/rust-lang/crates.io-index
+zlib-rs,0.6.9,Zlib,https://github.com/trifectatechfoundation/zlib-rs,registry+https://github.com/rust-lang/crates.io-index
+zmij,1.0.23,MIT,https://github.com/dtolnay/zmij,registry+https://github.com/rust-lang/crates.io-index

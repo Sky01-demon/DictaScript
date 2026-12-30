@@ -1,31 +1,44 @@
 Copyright 2026 DictaScript contributors
 
 This product includes software developed by the DictaScript contributors
-and is licensed under the Apache License, Version 2.0
-(see LICENSE).
+and is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Third-party components, their licenses, and redistribution obligations are
-described in THIRD-PARTY-NOTICES.md.
+The DictaScript Windows release installer also bundles third-party software
+and model weights that remain under their respective licenses. They are not
+relicensed by this project. See THIRD-PARTY-NOTICES.md, licenses/README.md
+and the license texts under licenses/.
 
 Important notices:
 
-- The pynput library is licensed under LGPLv3 and is NOT compiled into the
-  main runtime executable in r41. Release builds ship its unmodified source
+- The pynput library is licensed under LGPLv3. It is NOT compiled into the
+  main platform runtime executable. Release builds ship its unmodified source
   code and license under runtime/vendor/pynput so it can be inspected and
   replaced.
-- The SenseVoiceSmall / FunASR model files are NOT part of this repository.
-  Their source, license and redistribution terms must be verified by whoever
-  obtains and distributes them. They are not relicensed by this project.
+- The release installer includes ONNX/INT8 derivative weights of SenseVoiceSmall
+  under the FunASR Model Open Source License Agreement v1.1:
+  SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group.
+  Original model: https://huggingface.co/FunAudioLLM/SenseVoiceSmall
+  Model license and SenseVoiceSmall clarification:
+  https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md
+  See licenses/SenseVoiceSmall-MODEL_LICENSE.md and
+  licenses/FunASR-MODEL_LICENSE.txt. The weights are not relicensed by this
+  project.
+- The bundled Silero VAD model is licensed under the MIT License; see
+  licenses/Silero-VAD-LICENSE.txt. sherpa-onnx is licensed under Apache-2.0;
+  see licenses/sherpa-onnx-LICENSE.txt.
 - The vendored tauri-plugin-py-runtime is Copyright (c) kylin and is
   distributed under MIT OR Apache-2.0; see
-  vendor/tauri-plugin-py-runtime/LICENSE-MIT and LICENSE-APACHE.
+  vendor/tauri-plugin-py-runtime/LICENSE-MIT and LICENSE-APACHE, and the
+  copies under licenses/third-party/.
 - Nuitka (AGPLv3 with the Nuitka Runtime Library Exception v1.0) and
-  PyInstaller are build tools. Their notices/exceptions and any included
-  runtime code must be reviewed for the specific binary being distributed.
-- This repository is a source snapshot. It does not publish a binary installer
-  or model files. See THIRD-PARTY-NOTICES.md for known licensing, model-source,
-  signing, and verification limitations.
+  PyInstaller are build tools. Their notices and exceptions are included under
+  licenses/build-tools/ and apply as stated in those texts.
+- The source repository does not include model weights, release builds or
+  private keys. The published Windows release installer includes the voice
+  models and the project/third-party license materials. See
+  THIRD-PARTY-NOTICES.md for the engineering inventory and verification notes.
 
 Unless required by applicable law or agreed to in writing, software
 distributed under the Apache License is provided on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+Third-party components remain under their own licenses.

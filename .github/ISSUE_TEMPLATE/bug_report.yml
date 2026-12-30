@@ -1,0 +1,87 @@
+name: 缺陷报告
+description: 报告可复现的 Bug 或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请勿在 Issue 中粘贴真实 API Key、Cookie、密码、账号截图、聊天记录或包含个人信息的日志。安全漏洞请使用 GitHub Security 的私密报告入口。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你原本期望发生什么？
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请给出尽量小、可重复的步骤或示例流程。
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 看到 ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: DictaScript 版本
+      placeholder: 例如 0.9.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 系统环境
+      options:
+        - Windows 11 x64
+        - Windows 10 x64
+        - 其他（请在下文说明）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: 运行方式
+      options:
+        - GitHub Release 安装包
+        - 从源码运行
+        - 自行构建的安装包
+        - 其他（请在下文说明）
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志、报错或截图
+      description: 请先移除用户名、本机路径、Token、Cookie、账号信息和其他敏感内容。
+      render: markdown
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: 其他信息
+      description: 例如是否使用了语音助手、外部浏览器、特定组件或本地模型。
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索现有 Issue，确认不是重复报告。
+          required: true
+        - label: 我已移除所有真实密钥、账号信息、个人数据、本机路径和未脱敏日志。
+          required: true

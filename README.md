@@ -7,7 +7,7 @@ DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，�
 ## 下载安装
 
 - 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布，下载最新的 `DictaScript-Setup-0.9.0.exe`。
-- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台与语音助手；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供供旧版/独立使用。
+- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台、语音助手、语音模型及许可材料；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供供旧版/独立使用。
 - 当前安装包未做正式 Authenticode 代码签名，Windows 可能显示未知发布者提示；校验值见对应 Release。
 
 ## 仓库结构
@@ -107,6 +107,10 @@ node scripts/gen-extension-key.cjs
 
 把脚本打印的 `"key"` 写回 `browser-extension/manifest.json`；**插件签名私钥与 `manifest.key` 必须同源**，否则桌面版会拒绝打包（浏览器报 `Invalid key`）。扩展 ID 由公钥派生，更换密钥会改变扩展 ID。不要把生成的 `.pem`、CRX 或 `build-assets/` 提交到版本库。
 
+## 参与贡献
+
+欢迎通过 Issue 和 Pull Request 改进 DictaScript。提交前请阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，并确保不提交 API Key、Cookie、账号截图、日志或本机路径等敏感信息。
+
 ## 许可证
 
-项目以 Apache License 2.0 发布，详见 [`LICENSE`](LICENSE)。第三方组件与声明见 [`NOTICE`](NOTICE) 与 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
+项目以 Apache License 2.0 发布，详见 [`LICENSE`](LICENSE)。第三方组件、构建工具与语音模型的许可和声明见 [`NOTICE`](NOTICE)、[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 以及 [`licenses/`](licenses/README.md)。安装包内同样包含这些文件。
