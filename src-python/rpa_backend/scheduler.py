@@ -216,11 +216,22 @@ class Scheduler:
         self.event_seq = 0
         self.lock = threading.RLock()
         self._stop_flag = False
+        self._stop_event: Optional[threading.Event] = None
         self._thread: Optional[threading.Thread] = None
         self._loaded = False
+        self._load_failed = False
 
     # ---------- 生命周期 ----------
     def start(self) -> None:
+        with self.lock:
+            old = self._thread
+            if old is not None and old.is_alive() and not self._stop_flag:
+                return
+        if old is not None and old.is_alive():
+            # 旧线程正在响应停止：先在锁外等它退出，避免两个调度线程并发触发同一任务
+            old.join(timeout=5.0)
+            if old.is_alive():
+                return
         with self.lock:
             if self._thread is not None and self._thread.is_alive():
                 return
@@ -228,19 +239,32 @@ class Scheduler:
                 self.load()
             self._rebuild()
             self._stop_flag = False
-            self._thread = threading.Thread(target=self._loop, name="rpa-scheduler", daemon=True)
+            ev = threading.Event()
+            self._stop_event = ev
+            self._thread = threading.Thread(target=self._loop, args=(ev,), name="rpa-scheduler", daemon=True)
             self._thread.start()
 
     def stop(self) -> None:
-        self._stop_flag = True
+        with self.lock:
+            self._stop_flag = True
+            if self._stop_event is not None:
+                self._stop_event.set()
+            t = self._thread
+        # 锁外 join：Event.wait 会立即唤醒 sleep，正常毫秒级退出；t 卡在 tick 时最多等 2s
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=2.0)
 
-    def _loop(self) -> None:
-        while not self._stop_flag:
+    def _loop(self, stop_event: Optional[threading.Event] = None) -> None:
+        ev = stop_event or self._stop_event
+        while not self._stop_flag and not (ev is not None and ev.is_set()):
             try:
                 self.tick(time.time())
             except Exception:
                 pass
-            time.sleep(1.0)
+            if ev is not None:
+                ev.wait(1.0)
+            else:
+                time.sleep(1.0)
 
     def _rebuild(self) -> None:
         self.next_fire.clear()
@@ -253,21 +277,32 @@ class Scheduler:
                     nxt, auto_disabled = res
                     if not auto_disabled:
                         self.next_fire[str(task["id"])] = nxt
-        self.persist()
+        # 加载失败的损坏文件只备份与内存空跑，绝不在启动重建时自动覆盖原文件
+        if not self._load_failed:
+            self.persist()
 
     # ---------- 持久化 ----------
     def load(self) -> None:
         with self.lock:
             self._loaded = True
+            self._load_failed = False
             self.tasks = []
             try:
                 if os.path.isfile(self.store_file):
                     with open(self.store_file, "r", encoding="utf-8") as fh:
                         data = json.load(fh)
-                    if isinstance(data, list):
-                        self.tasks = [t for t in data if isinstance(t, dict) and t.get("id")]
+                    if not isinstance(data, list):
+                        raise ValueError("schedules.json 根节点必须是数组")
+                    self.tasks = [t for t in data if isinstance(t, dict) and t.get("id")]
             except Exception:
                 self.tasks = []
+                self._load_failed = True
+                try:
+                    if os.path.isfile(self.store_file) and os.path.getsize(self.store_file) > 0:
+                        stamp = time.strftime("%Y%m%d-%H%M%S")
+                        shutil.copy2(self.store_file, f"{self.store_file}.corrupt-{stamp}.bak")
+                except Exception:
+                    pass
 
     def persist(self) -> None:
         try:
@@ -278,6 +313,7 @@ class Scheduler:
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(self.tasks, fh, ensure_ascii=False, indent=2)
             os.replace(tmp, self.store_file)
+            self._load_failed = False
         except Exception:
             pass
 
@@ -405,18 +441,27 @@ class Scheduler:
             return []
 
     def _write_index(self, task_id: str, entries: list[dict]) -> None:
+        tmp = None
         try:
             d = self._task_dir(task_id)
             os.makedirs(d, exist_ok=True)
-            with open(self._index_path(task_id), "w", encoding="utf-8") as fh:
+            tmp = os.path.join(d, f".index.{os.getpid()}.{threading.get_ident()}.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(entries, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, self._index_path(task_id))
         except Exception:
-            pass
+            if tmp:
+                try:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                except Exception:
+                    pass
 
     def _upsert_index(self, task_id: str, entry: dict) -> None:
-        entries = [e for e in self._read_index(task_id) if e.get("file") != entry.get("file")]
-        entries.append(entry)
-        self._write_index(task_id, entries)
+        with self.lock:
+            entries = [e for e in self._read_index(task_id) if e.get("file") != entry.get("file")]
+            entries.append(entry)
+            self._write_index(task_id, entries)
 
     def _unique_log_name(self, task_id: str, started_iso: str, attempt: int) -> str:
         base = log_file_name(started_iso, attempt)

@@ -541,18 +541,24 @@ def window_action(action: str = "maximize", title: str = "") -> dict:
         target_name = "本应用窗口"
     hwnd = int(target["hwnd"])
     try:
+        res = None
         if act == "activate":
-            win.activate(hwnd)
+            res = win.activate(hwnd)
         elif act == "minimize":
-            win.minimize(hwnd)
+            res = win.minimize(hwnd)
         elif act == "maximize":
-            win.maximize(hwnd)
+            res = win.maximize(hwnd)
         elif act == "restore":
-            win.restore(hwnd)
+            res = win.restore(hwnd)
         elif act == "close":
-            win.close_window(hwnd)
+            res = win.close_window(hwnd)
         else:
             return {"success": False, "error": f"不支持的窗口操作: {act}"}
+        if isinstance(res, dict):
+            if res.get("success") is False:
+                return {"success": False, "error": str(res.get("error") or f"{act} 操作未成功"), "target": target_name, "hwnd": hwnd}
+            if act == "close" and res.get("closed") is False:
+                return {"success": False, "error": "窗口未关闭（可能有未保存更改提示），请确认后再重试", "target": target_name, "hwnd": hwnd}
         return {"success": True, "target": target_name, "hwnd": hwnd}
     except Exception as exc:
         return {"success": False, "error": f"窗口操作失败: {exc}"}
