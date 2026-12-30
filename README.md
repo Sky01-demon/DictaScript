@@ -66,6 +66,26 @@ npm run electron:dev
 npm run electron:build
 ```
 
+### macOS 运行说明（Electron + Python 后端）
+
+在 macOS（Apple Silicon / Intel）上可直接以 Electron 桌面版运行可视化流程平台，Windows 原有逻辑不受影响：
+
+```bash
+npm install
+
+# 开发模式（Vite 热重载 + Electron 窗口）
+npm run electron:dev
+
+# 或构建并启动桌面窗口
+npm run electron:start
+
+# 运行 macOS / 跨平台 Python 后端测试
+python3 -m unittest src-python/tests/test_macos_compat.py -v
+```
+
+- **已适配的 macOS 原生能力**：系统信息（`sysctl`）、剪贴板（`pbcopy`/`pbpaste`）、系统通知（`osascript`）、进程管理（`ps`/`pgrep`/`open`）、原生文件/消息对话框、窗口枚举与激活（`System Events`）、废纸篓删除、全屏截图（`screencapture`）、Chrome/Edge/Chromium 路径探测与 Python 3 解释器探测。
+- **平台边界说明**：Windows 专属的 Win32 UIA 桌面元素拾取与 Microsoft Word COM 自动化在 macOS 上不会导致导入崩溃，而是返回明确的结构化平台提示（Word 转 PDF 在安装 LibreOffice 后可自动支持）。
+
 ## DictaScript 语音助手
 
 位于 `desktop-agent/`，是一个独立的 Windows 桌面浮窗（pywebview/WebView2）：
