@@ -315,6 +315,8 @@ class BrowserManager {
   private extBrowsers: Map<string, any> = new Map(); // kind -> Playwright Browser（同类型复用实例）
   /** 每类浏览器当前实例用的独立用户目录（换了目录=换了登录态，必须换浏览器实例） */
   private extProfile: Map<string, string> = new Map();
+  /** launchPersistentContext 没有 Browser.isConnected()，用 close 事件记录已关闭的持久化上下文 */
+  private extClosedContexts: WeakSet<object> = new WeakSet();
   private mainWin: BrowserWindow | null = null;
   private screenshotInterval: NodeJS.Timeout | null = null;
   private nextId = 1;
@@ -322,6 +324,18 @@ class BrowserManager {
 
   setMainWindow(win: BrowserWindow) {
     this.mainWin = win;
+  }
+
+  /** extBrowsers 里既可能是 Browser（launch/CDP），也可能是独立用户目录的 BrowserContext */
+  private extContextsOf(handle: any): any[] {
+    if (!handle) return [];
+    return typeof handle.contexts === 'function' ? handle.contexts() : [handle];
+  }
+
+  private isExtConnected(handle: any): boolean {
+    if (!handle) return false;
+    if (typeof handle.isConnected === 'function') return !!handle.isConnected();
+    return !this.extClosedContexts.has(handle);
   }
 
   // ==================== 真实浏览器接管（CDP） ====================
@@ -359,7 +373,7 @@ class BrowserManager {
     const browser = this.extBrowsers.get(kind);
     if (!browser || !appId) return false;
     try {
-      const ctx = browser.contexts()[0];
+      const ctx = this.extContextsOf(browser)[0];
       if (!ctx) return false;
       const prefix = `chrome-extension://${appId}/`;
       const sw = (ctx.serviceWorkers() || []).find((s: any) => String(s.url()).startsWith(prefix));
@@ -378,7 +392,10 @@ class BrowserManager {
 
   /** 外部浏览器断开：清理该浏览器名下的所有页面 */
   private dropByBrowser(kind: BrowserKind, browser: any) {
-    if (this.extBrowsers.get(kind) === browser) this.extBrowsers.delete(kind);
+    if (this.extBrowsers.get(kind) === browser) {
+      this.extBrowsers.delete(kind);
+      this.extProfile.delete(kind);
+    }
     for (const [pid, pe] of this.pages) {
       if (pe.kind === kind && pe.browser === browser) {
         this.pages.delete(pid);
@@ -482,21 +499,26 @@ class BrowserManager {
           try { await browser.close(); } catch { /* 已退出 */ }
           browser = undefined;
         }
-        if (!browser || !browser.isConnected()) {
+        if (!browser || !this.isExtConnected(browser)) {
           const launchOpts: any = { channel: kind === 'edge' ? 'msedge' : 'chrome', headless: !!opts.headless };
           const proxy = parseProxy(opts.proxy || '');
           if (proxy) launchOpts.proxy = proxy;
           if (wantedProfile) {
-            // 独立用户目录：launchPersistentContext 带登录态（cookie/localStorage 落在目录里，下次打开仍是登录状态）
-            const ctx = await pw.chromium.launchPersistentContext(wantedProfile, { ...launchOpts, acceptDownloads: true });
-            browser = ctx.browser() || ctx;
+            // 独立用户目录：launchPersistentContext 返回 BrowserContext（其 browser() 恒为 null），直接持有 Context 本身
+            browser = await pw.chromium.launchPersistentContext(wantedProfile, { ...launchOpts, acceptDownloads: true });
+            this.extProfile.set(profileKey, wantedProfile);
+            this.extBrowsers.set(kind, browser);
+            browser.on('close', () => {
+              this.extClosedContexts.add(browser);
+              this.dropByBrowser(kind, browser);
+            });
           } else {
             browser = await pw.chromium.launch(launchOpts);
+            this.extProfile.set(profileKey, wantedProfile);
+            this.extBrowsers.set(kind, browser);
+            // 浏览器断开（用户手关整个浏览器）时清理该类型下所有页面
+            browser.on('disconnected', () => this.dropByBrowser(kind, browser));
           }
-          this.extProfile.set(profileKey, wantedProfile);
-          this.extBrowsers.set(kind, browser);
-          // 浏览器断开（用户手关整个浏览器）时清理该类型下所有页面
-          browser.on('disconnected', () => this.dropByBrowser(kind, browser));
         } else if (opts.proxy && parseProxy(opts.proxy)) {
           // 已有实例不带新代理：代理只对新启动的浏览器生效，如实告诉用户
           this.sendToMain('browser:proxy-ignored', { kind, reason: '浏览器实例已在运行，代理仅对新启动的浏览器生效' });
@@ -509,7 +531,7 @@ class BrowserManager {
             return { pageId: existing.id, title: existing.title, reused: true };
           }
         }
-        const ctx = browser.contexts()[0] || (await browser.newContext({ acceptDownloads: true }));
+        const ctx = this.extContextsOf(browser)[0] || (await browser.newContext({ acceptDownloads: true }));
         const page = await ctx.newPage();
         await page.goto(url, { waitUntil, timeout }).catch(() => {});
         let title = url;
@@ -521,9 +543,10 @@ class BrowserManager {
           this.pages.delete(id);
           // 该类型浏览器已无页面时关闭浏览器实例
           const remaining = Array.from(this.pages.values()).filter(pe => pe.kind === kind && pe.browser === browser).length;
-          if (remaining === 0) {
-            this.extBrowsers.get(kind)?.close().catch(() => {});
+          if (remaining === 0 && this.extBrowsers.get(kind) === browser) {
             this.extBrowsers.delete(kind);
+            this.extProfile.delete(kind);
+            Promise.resolve(browser.close()).catch(() => {});
           }
           this.sendToMain('browser:page-closed', { pageId: id });
         });
@@ -835,8 +858,29 @@ class BrowserManager {
       }
     }
     try {
-      await entry.window!.webContents.executeJavaScript('document.readyState');
-      return { success: true, state: useState };
+      const timeoutMs = Math.max(0, Number(timeout) || 0);
+      const deadline = Date.now() + timeoutMs;
+      const isReady = (rs: string) => useState === 'domcontentloaded' ? (rs === 'interactive' || rs === 'complete') : rs === 'complete';
+      let lastResCount = -1;
+      let quietSince = 0;
+      while (true) {
+        const info = await entry.window!.webContents.executeJavaScript(
+          '({ readyState: document.readyState, resCount: performance.getEntriesByType("resource").length })',
+        );
+        const rs = String(typeof info === 'string' ? info : info?.readyState || '');
+        if (isReady(rs)) {
+          if (useState !== 'networkidle') return { success: true, state: useState };
+          const cnt = info && typeof info === 'object' ? Number(info.resCount) || 0 : 0;
+          const now = Date.now();
+          if (cnt !== lastResCount) { lastResCount = cnt; quietSince = now; }
+          else if (now - quietSince >= 500) return { success: true, state: useState };
+        }
+        const remain = deadline - Date.now();
+        if (remain <= 0) {
+          return { success: false, state: useState, error: `等待页面加载到 ${useState} 超时（${Math.round(timeoutMs / 1000)}s，当前 readyState=${rs || 'unknown'}）` };
+        }
+        await new Promise(r => setTimeout(r, Math.min(100, remain)));
+      }
     } catch (err: any) {
       return { success: false, state: useState, error: err.message };
     }
@@ -1204,17 +1248,20 @@ class BrowserManager {
       return { fileName: suggested, path: out };
     })();
 
-    // 先触发点击（如果有）：点击发出后下载事件才出现，两个 Promise 并行等待
-    if (opts.triggerSelector) {
-      const scope = await this.resolveScope(entry, opts.frameSel);
-      const target = scope.locator(toPwSelector(opts.triggerSelector, opts.triggerSelectorType || 'css')).nth(nth0(opts.triggerIndex));
-      await target.click({ timeout: 15000 }).catch((err: any) => {
-        // 点击失败不直接判死：有的页面下载由跳转触发，点击超时但下载已在路上
-        this.sendToMain('browser:action', { pageId, action: 'download-click', selector: opts.triggerSelector, result: { success: false, error: err.message } });
-      });
-    }
+    // 先挂兜底拒绝处理：即使触发阶段抛错，等待下载的 Promise 也不会变成未处理拒绝（避免主进程崩溃）
+    waitDownload.catch(() => {});
 
     try {
+      // 先触发点击（如果有）：点击发出后下载事件才出现，两个 Promise 并行等待
+      if (opts.triggerSelector) {
+        const scope = await this.resolveScope(entry, opts.frameSel);
+        const target = scope.locator(toPwSelector(opts.triggerSelector, opts.triggerSelectorType || 'css')).nth(nth0(opts.triggerIndex));
+        await target.click({ timeout: 15000 }).catch((err: any) => {
+          // 点击失败不直接判死：有的页面下载由跳转触发，点击超时但下载已在路上
+          this.sendToMain('browser:action', { pageId, action: 'download-click', selector: opts.triggerSelector, result: { success: false, error: err.message } });
+        });
+      }
+
       const r = await waitDownload;
       this.sendToMain('browser:action', { pageId, action: 'download', selector: opts.triggerSelector || '', result: { success: true } });
       return { success: true, fileName: r.fileName, path: r.path };
