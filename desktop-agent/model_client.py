@@ -17,6 +17,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -96,7 +97,10 @@ def _post_cloud(url: str, data: bytes, headers: dict[str, str], timeout: float, 
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
         # Use normal system networking for the user's configured cloud provider; refuse redirects.
-        with urllib.request.build_opener(_NoRedirect()).open(req, timeout=max(5.0, float(timeout or 90))) as resp:
+        # Honor the short text-correction socket budget; raising it to five
+        # seconds made every slow correction delay the subsequent vision call.
+        floor = 1.0 if label == '云端文本模型' else 5.0
+        with urllib.request.build_opener(_NoRedirect()).open(req, timeout=max(floor, float(timeout or 90))) as resp:
             return resp.status, resp.read(), resp.geturl()
     except LocalOnlyViolation:
         raise
@@ -104,7 +108,9 @@ def _post_cloud(url: str, data: bytes, headers: dict[str, str], timeout: float, 
         body = exc.read()[:600] if hasattr(exc, "read") else b""
         text = body.decode("utf-8", "replace").replace("\n", " ")[:300]
         hint = "（请检查 Free-RPA 的云端 AI 配置/Key/模型名）" if exc.code in (401, 403, 404) else ""
-        raise ModelUnavailable(f"{label} HTTP {exc.code}{hint}：{text or '无响应体'}") from exc
+        err = ModelUnavailable(f"{label} HTTP {exc.code}{hint}：{text or '无响应体'}")
+        err.status_code = int(exc.code)  # type: ignore[attr-defined]
+        raise err from exc
     except urllib.error.URLError as exc:
         reason = str(getattr(exc, "reason", exc))
         raise ModelUnavailable(f"无法连接{label}（{parsed.scheme}://{parsed.hostname}{parsed.path}）：{reason[:180]}") from exc
@@ -162,7 +168,11 @@ SYSTEM_PROMPT = """你是运行在用户 Windows 电脑上的桌面操作助手�
 可用动作（按顺序执行，最多 {max_actions} 个）：
 - {{"action":"press","target":编号}}   点击 UIA 控件摘要里的 #编号 控件（最优先；不移动鼠标，执行前服务端复核该元素仍存在）
 - {{"action":"settext","target":编号,"text":"要写入的完整文字"}}   向 #编号 输入控件写入（优先于 type；文本参数原样保留，不读密码值）
+- {{"action":"move","x":0-1000,"y":0-1000}}   仅移动助手指针。只要求移动、指出或定位时只返回 move，绝不附带点击、按键、输入或任何窗口动作。
 - {{"action":"click","x":0-1000,"y":0-1000,"button":"left"|"right","clicks":1|2,"verify":可选true/false}}
+- {{"action":"drag","x":0-1000,"y":0-1000,"x2":0-1000,"y2":0-1000,"duration":400-2000,"hold_ms":80,"button":"left"|"right"|"middle"}}   按住鼠标拖动：拖窗口标题栏移动窗口、拖滑块或从起点拖到终点。
+- {{"action":"drag","x":0-1000,"y":0-1000,"points":[[x,y],...],"duration":1200-1800,"hold_ms":80,"button":"left"}}   在画图/画布/绘图软件中按住左键连续画线：points 是平滑路径的中间与终点坐标（最多 400 个，坐标 0..1000），不是瞬间点击或屏幕标注。
+- {{"action":"window_transform","title":"可选：目标窗口标题片段","dx":可选,"dy":可选,"dw":可选,"dh":可选,"width":可选,"height":可选}}   直接移动或缩放桌面窗口：dx/dy 是位移像素，dw/dh 是相对尺寸变化像素，width/height 是绝对像素尺寸；省略 title 时操作最近的非自身普通窗口。
 - {{"action":"scroll","direction":"down"|"up"|"left"|"right","amount":1-10,"x":可选,"y":可选}}
 - {{"action":"type","text":"要输入的文字"}}
 - {{"action":"key","keys":"enter|esc|tab|backspace|delete|space|up|down|left|right|home|end|pageup|pagedown"}}
@@ -174,12 +184,14 @@ SYSTEM_PROMPT = """你是运行在用户 Windows 电脑上的桌面操作助手�
 - {{"action":"done"}}
 
 规则：
-1. 只做用户要求的事；看不见/找不到目标时不要猜坐标，用 ask 说明原因。
+1. 只做用户要求的事；看不见/找不到目标时不要猜坐标，用 ask 说明原因。“指向确定按钮”“移到确定按钮”“point at OK”等仅要求定位，即使没说“鼠标”也只能返回 move，不得点击、激活或按键。
 2. 简单动作（滚动、打开白名单程序、输入、按键）可以用一个动作表达；不要做用户没要求的事。
-3. 删除、格式化、支付、发送消息、关闭/锁定系统等高风险操作：**不要直接拒绝，也不要用 ask 代替操作计划**。请在 actions 里给出具体可执行的动作（例如先 settext 填入输入框，再按 enter 或 press「发送」按钮）；本机安全门会自动弹出确认框，只有用户明确点击「执行」后才会真正执行，用户拒绝则不会执行。只有看不清目标、信息不足或找不到目标时才用 ask 提问，并说明需要补充什么。
+3. 删除、格式化、支付、发送消息、关闭/锁定系统等高风险操作：**不要直接拒绝，也不要用 ask 代替操作计划**。请在 actions 里给出具体可执行的动作（例如先 settext 填入输入框，再按 enter 或 press「发送」按钮）；本机安全门会自动弹出确认框，只有用户明确点击「执行」后才会真正执行，用户拒绝则不会执行。只有看不清目标、信息不足或找不到目标时才用 ask 提问，并说明需要补充什么。发聊天消息时：如果输入框已聚焦或刚写入草稿，用 key enter 发送（默认回车发送），**不要按旧版布局猜聊天窗口右下角的「发送」按钮坐标**——新版微信该位置可能已换成语音输入；用户明确要求发送时优先在已聚焦输入框里回车。用户只说「关闭/关掉」却没有明确关闭哪个窗口或对象时，用 ask 询问要关闭哪一个，不要自行把当前可见的微信等窗口当作目标去点右上角关闭按钮；只有用户明确说出关闭对象（如“关闭微信窗口”）才给关闭动作。
 4. 输出格式：{{"say":"给用户的简短中文说明","actions":[...]}}；没有可执行动作时 actions 为空数组。
-5. 点击默认由本机自动验收：点击后等待目标附近画面变化或前台窗口变化（最多约 1.5 秒）；没有变化会最多重试 5 次再报失败。若这次点击本来就不应立刻改变界面（例如只是聚焦输入框/选中文字），请在该动作里写 `"verify":false`。
+5. 优先使用控件或用户明确要求的按键。不要靠猜开始菜单、任务栏或搜索框坐标来启动应用。独立指针不改变系统光标与键盘焦点，不要将坐标操作和前台按键、打字或切换窗口混在一批。未检测到效果不会重复点击。不得把画面变化、输入已派发当成业务成功。不能只靠一张截图代玩实时游戏、保证获胜、编造联网搜索结果或声称已保存文件。若用户只是在反馈上次没有成功，先用 ask 问清目标，不能擅自重复上一轮操作。
 6. 如果附带了「UIA 控件摘要」，target 只能引用摘要里真实存在的编号；能匹配时优先用 press/settext（比坐标更稳），摘要里没有合适控件才用坐标 click。禁止编造编号；绝不能猜密码框的值。
+7. 截图中标有「DictaScript voice bar (self) - ignored」的深色矩形是语音助手浮窗自身位置的遮罩，不是目标，也不是按钮。请忽略该区域，选择其他可见目标；如果目标恰好被遮住，不要猜，改用 ask 请用户把浮窗拖开或换个位置。
+8. draw 只是在我们自己的透明覆盖层上画屏幕标注/装饰花，并不是操作画图软件；用户要求在画图/画布软件里用鼠标真正画线/画图时，必须用 drag（带 points，坐标 0..1000，持续时间 400–2000ms），不能用 draw 冒充。拖动/缩放桌面窗口优先用 window_transform（dx/dy/dw/dh/width/height）；拖动滑块或窗口标题栏也可用 drag，按住时间 hold_ms 约 80ms。
 当前屏幕尺寸：{width}x{height}。"""
 
 
@@ -272,8 +284,8 @@ def ask_vision(cfg: dict[str, Any], instruction: str, jpeg_bytes: bytes, width: 
             "stream": False,
             # Reasoning-capable cloud models may spend most of the budget on
             # reasoning_content before the final JSON; 512 repeatedly yielded
-            # E_MODEL_RESPONSE (no final action).  2048 lets the actual plan fit.
-            "max_tokens": 2048,
+            # E_MODEL_RESPONSE (no final action). Reserve room for long text.
+            "max_tokens": 4096,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": [
@@ -306,6 +318,8 @@ def ask_vision(cfg: dict[str, Any], instruction: str, jpeg_bytes: bytes, width: 
     else:
         choices = data.get("choices") or []
         if choices:
+            if (choices[0] or {}).get('finish_reason') == 'length':
+                raise ModelResponseError('模型输出达到长度上限，未收到完整回答。请分段提问，未执行附带操作。')
             msg = (choices[0] or {}).get("message") or {}
             content = msg.get("content")
             if isinstance(content, list):
@@ -339,7 +353,12 @@ def ask_vision(cfg: dict[str, Any], instruction: str, jpeg_bytes: bytes, width: 
 # Long-task planner (text-only; same configured cloud/local chat model)
 # ---------------------------------------------------------------------------
 TASK_PLANNER_PROMPT = """你是 Windows 桌面自动化任务拆解器。把用户的高层目标拆成少量、按顺序执行的短步骤；不要写代码、不要假装已经做过。
-只输出一个 JSON 对象：{{"steps":[{{"title":"一句可执行的中文子目标","success":"可观察的完成标志"}}]}}
+只输出一个 JSON 对象：{{"steps":[{{"title":"一句可执行的中文子目标","success":"可观察的完成标志","kind":"action|observe|reply"}}]}}
+每一步都必须写 kind，三选一：
+- "action"：必须实际操作桌面或文件（点击、输入、打开、保存、绘制、填写表格等），必须有实际动作回执才算完成。
+- "observe"：只需查看、读取、分析当前屏幕/文件/已有信息并给出结论，不需要操作桌面。
+- "reply"：只需直接生成给用户的文字回答，不需要操作桌面。
+不要把只需查看、总结、回答的步骤写成 action；也不要把必须操作的步骤写成 observe 或 reply。
 最多 {{max_steps}} 步；每步聚焦一个可验证的小结果，后续步骤可以依赖前步的结果。只给计划，不输出坐标、动作或 Markdown。"""
 
 
@@ -368,12 +387,12 @@ def _extract_json_object(raw: str) -> dict[str, Any]:
 
 
 def ask_text_json(cfg: dict[str, Any], system_prompt: str, user_prompt: str, *,
-                  max_tokens: int = 1200) -> str:
+                  max_tokens: int = 1200, timeout_sec: float | None = None) -> str:
     """Ask the configured chat model (same route/key as vision) for a JSON reply."""
     model_cfg = cfg.get("model") or {}
     route = str(model_cfg.get("route") or "cloud").strip().lower()
     api_key = ""
-    timeout = float(model_cfg.get("timeout_sec") or 90)
+    timeout = float(timeout_sec if timeout_sec is not None else (model_cfg.get("timeout_sec") or 90))
     if route == "local":
         url, provider, model = _vision_url(cfg)
         api_key = str(model_cfg.get("api_key") or "")
@@ -382,6 +401,8 @@ def ask_text_json(cfg: dict[str, Any], system_prompt: str, user_prompt: str, *,
     else:
         route = "cloud"
         url, model, api_key, timeout, _path = _cloud_target(cfg)
+        if timeout_sec is not None:
+            timeout = min(timeout, max(1., float(timeout_sec)))
         provider = "openai_compatible"
         if not model:
             raise ModelUnavailable("云端 AI 配置缺少模型名称")
@@ -416,6 +437,8 @@ def ask_text_json(cfg: dict[str, Any], system_prompt: str, user_prompt: str, *,
         raw = str((obj.get("message") or {}).get("content") or "").strip()
     else:
         choices = obj.get("choices") or []
+        if choices and (choices[0] or {}).get('finish_reason')=='length':
+            raise ModelResponseError('文本回复未完整返回，请分段提问。')
         msg = (choices[0] or {}).get("message") if choices else {}
         content = (msg or {}).get("content")
         if isinstance(content, list):
@@ -425,6 +448,19 @@ def ask_text_json(cfg: dict[str, Any], system_prompt: str, user_prompt: str, *,
     if not raw:
         raise ModelResponseError(f"{label}没有输出最终 JSON")
     return raw
+
+
+def answer_text(cfg, question):
+    """A deliberately separate, read-only contract. Never parse an action plan."""
+    raw = ask_text_json(cfg,
+        '你是 DictaScript 问答助手。只回答本条文字问题；没有截图、控件、历史消息或电脑操作能力。'
+        '如需要看到具体内容请让用户补充。不要声称完成了操作。只输出 JSON 对象，唯一字段 answer 是完整回答字符串。',
+        question, max_tokens=4096)
+    obj = _extract_json_object(raw)
+    if (set(obj) != {'answer'} or not isinstance(obj['answer'],str) or
+            not obj['answer'].strip() or len(obj['answer'])>65536):
+        raise ModelResponseError('没有收到有效的纯文字回答，没有执行任何操作。')
+    return obj['answer'].strip()
 
 
 def plan_task_steps(cfg: dict[str, Any], goal: str, max_steps: int = 12) -> dict[str, Any]:
@@ -437,20 +473,142 @@ def plan_task_steps(cfg: dict[str, Any], goal: str, max_steps: int = 12) -> dict
     if not isinstance(raw_steps, list):
         raw_steps = obj.get("tasks") if isinstance(obj.get("tasks"), list) else []
     steps: list[dict[str, str]] = []
+    kind_aliases = {
+        "action": "action", "operate": "action", "operation": "action", "desktop": "action", "execute": "action",
+        "observe": "observe", "read": "observe", "inspect": "observe", "analysis": "observe", "research": "observe",
+        "reply": "reply", "answer": "reply", "respond": "reply", "response": "reply", "text": "reply",
+    }
     for it in raw_steps:
         if isinstance(it, str):
-            title, success = it.strip(), ""
+            title, success, kind = it.strip(), "", ""
         elif isinstance(it, dict):
             title = str(it.get("title") or it.get("step") or it.get("goal") or it.get("name") or "").strip()
             success = str(it.get("success") or it.get("done_when") or it.get("expected") or "").strip()
+            kind = kind_aliases.get(str(it.get("kind") or it.get("type") or it.get("step_type") or "").strip().lower(), "")
         else:
             continue
         if not title or len(steps) >= int(max_steps):
             continue
-        steps.append({"title": title[:160], "success": success[:240]})
+        steps.append({"title": title[:160], "success": success[:240], "kind": kind})
     if not steps:
         raise ModelResponseError("模型没有给出可执行的子步骤")
     return {"goal": str(obj.get("goal") or goal)[:500], "steps": steps}
+
+
+# ---------------------------------------------------------------------------
+# Optional cloud text-model transcript correction (r23)
+# ---------------------------------------------------------------------------
+TRANSCRIPT_CORRECTION_PROMPT = """你是中文桌面语音指令的听写校对器。输入是一句来自语音识别的文字，可能有同音/近音错字、专有名词误识别、语气词和口吃重复。请只做最小必要修订，并只输出 JSON 对象：{"text":"修订后的文字"}。
+
+规则：
+1. 保留原意、动作、对象、数量、顺序。不要执行、不要回答、不要扩写，也不要添加原文没有说出的内容。
+2. 纠正明显的同音/近音错字和专有名词；若提供了“常用词”，优先采用其中的写法。即使字形差别较大，只要读音相近也采用常用词写法。
+3. 删除无意义的语气词（嗯、呃、啊）和口吃重复；保留“不要、别、关闭、取消”等否定、数量及关键限定词。
+4. 不确定就保留原句原字，不要因为常见说法而擅自改数字、对象或动作。
+5. 如果输入只是语气词或无法形成有效指令，输出 {"text":""}。
+6. 只输出 JSON，不要 Markdown，不要解释。"""
+
+
+def _clean_hotwords(hotwords: Any) -> list[str]:
+    """Normalise hotwords from a list or a comma/顿号/newline separated string."""
+    if isinstance(hotwords, str):
+        parts = re.split(r"[,，、;；\n]+", hotwords)
+    elif isinstance(hotwords, (list, tuple)):
+        parts = [str(x or "") for x in hotwords]
+    else:
+        return []
+    out: list[str] = []
+    for part in parts:
+        term = str(part or "").strip()
+        if not term or term in out:
+            continue
+        out.append(term[:40])
+        if len(out) >= 30:
+            break
+    return out
+
+
+def correct_transcript(cfg: dict[str, Any], text: str, *, hotwords: Any = None) -> dict[str, Any]:
+    """Best-effort cloud LLM correction of a speech transcript.
+
+    This is deliberately *not* an ASR engine switch: the original WAV never
+    leaves the machine. Only the recognised text + optional user hotwords go
+    to the already-configured cloud chat model. Any timeout, HTTP error,
+    malformed reply or suspiciously large rewrite returns the original text
+    unchanged so a voice command is never blocked or altered into a new task.
+    """
+    original = str(text or "").strip()
+    result: dict[str, Any] = {
+        "text": original, "changed": False, "ok": False, "attempted": False,
+        "model": "", "elapsed_ms": 0, "error": "",
+    }
+    if not original:
+        return result
+    voice = cfg.get("voice") or {}
+    if not bool(voice.get("llm_correction", True)):
+        return result
+    if network_mode(cfg) == "intranet":
+        result["error"] = "内网模式已禁用云端纠错，保留原始识别文字。"
+        return result
+    if str((cfg.get("model") or {}).get("route") or "cloud").strip().lower() != "cloud":
+        result["error"] = "当前是仅本地模型路线，未启用云端智能纠错，保留原始识别文字。"
+        return result
+    try:
+        timeout = float(voice.get("llm_correction_timeout_s") or 1.5)
+    except Exception:
+        timeout = 1.5
+    timeout = max(1., min(4., timeout))
+    # Simple short commands don't warrant a second full cloud-model wait.
+    # Keep the longer budget for proper names supplied via the hotword list.
+    if len(original) <= 16 and not (hotwords or voice.get('hotwords')):
+        timeout = min(timeout, 1.5)
+    terms = _clean_hotwords(hotwords if hotwords is not None else voice.get("hotwords"))
+    user_prompt = ""
+    if terms:
+        user_prompt += "常用词（读音相近时采用这些写法）：" + "、".join(terms) + "\n"
+    user_prompt += "待校对文字：" + original
+    t0 = time.time()
+    result["attempted"] = True
+    try:
+        model_cfg = cfg.get("model") or {}
+        # ask_text_json reads the same configured cloud endpoint/key as vision.
+        raw = ask_text_json(cfg, TRANSCRIPT_CORRECTION_PROMPT, user_prompt,
+                            max_tokens=1400, timeout_sec=timeout)
+        obj = _extract_json_object(raw)
+        candidate = str(obj.get("text") or "").strip()
+        if "\n" in candidate or "\r" in candidate:
+            candidate = candidate.replace("\r", " ").replace("\n", " ").strip()
+        # Reject wild rewrites: the correction is meant to be a tiny edit of
+        # what was said, not a new instruction from the model.
+        max_len = max(80, len(original) * 2 + 20)
+        if len(candidate) > max_len or abs(len(candidate) - len(original)) > max(4, int(len(original) * 0.5)):
+            result["error"] = "云端纠错改写幅度过大，已保留原始识别文字。"
+            candidate = original
+        # Safety valve: never let the proof-reader drop a negation or invent a
+        # high-risk verb that the user did not say.
+        _neg_words = ("不要", "别", "不用", "勿", "不许", "禁止", "取消")
+        _high_risk = ("删除", "关闭", "发送", "提交", "支付", "付款", "购买", "转账", "卸载", "格式化", "清空")
+        lost_neg = any(w in original and w not in candidate for w in _neg_words)
+        new_risk = any(w in candidate and w not in original for w in _high_risk)
+        if lost_neg or new_risk:
+            result["error"] = "云端纠错改变了否定/高风险意图，已保留原始识别文字。"
+            candidate = original
+        if candidate:
+            result["text"] = candidate
+            result["changed"] = candidate != original
+        else:
+            # The model judged it filler-only. Keep original here; the caller
+            # may apply its own low-information filter before submitting.
+            result["text"] = original
+            result["changed"] = False
+        result["ok"] = True
+        result["model"] = str(model_cfg.get("model") or "")
+        result["elapsed_ms"] = int((time.time() - t0) * 1000)
+        return result
+    except Exception as exc:  # noqa: BLE001
+        result["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        result["elapsed_ms"] = int((time.time() - t0) * 1000)
+        return result
 
 
 # ---------------------------------------------------------------------------
@@ -504,23 +662,36 @@ def _voice_cloud_target(cfg: dict[str, Any]) -> tuple[str, str, str, float, str,
         or str(_config.APP_DIR / "ai-config.json")
     )
     p = Path(path).expanduser()
-    if not p.is_file():
+    data: dict[str, Any] = {}
+    if p.is_file():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8-sig"))
+            data = loaded if isinstance(loaded, dict) else {}
+        except Exception as exc:  # noqa: BLE001
+            raise VoiceUnavailable(f"云端 AI 配置解析失败（{p.name}）：{type(exc).__name__}") from exc
+    # r23: cloud ASR may use its own provider/key while vision keeps Magpie.
+    base = str(cloud.get("base_url") or data.get("baseUrl") or data.get("base_url") or "").strip().rstrip("/")
+    env_name = str(cloud.get("api_key_env") or "DASHSCOPE_API_KEY").strip()
+    key = str(cloud.get("api_key") or (os.environ.get(env_name, "") if env_name else "")
+              or data.get("apiKey") or data.get("api_key") or "").strip()
+    if not base:
         raise VoiceUnavailable(
-            f"未找到 Free-RPA 云端 AI 配置：{p}。请先在 Free-RPA 设置里配置 AI，或把语音识别切到本机离线 SAPI（voice.route=sapi）。"
+            f"未找到云端语音识别配置：{p}。请配置 voice.cloud.base_url + api_key（或环境变量 {env_name or 'DASHSCOPE_API_KEY'}），"
+            "或改用本机 SenseVoice。"
         )
-    try:
-        data = json.loads(p.read_text(encoding="utf-8-sig"))
-    except Exception as exc:  # noqa: BLE001
-        raise VoiceUnavailable(f"云端 AI 配置解析失败（{p.name}）：{type(exc).__name__}") from exc
-    base = str(data.get("baseUrl") or data.get("base_url") or "").strip().rstrip("/")
-    key = str(data.get("apiKey") or data.get("api_key") or "").strip()
     parsed = urllib.parse.urlparse(base)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise VoiceUnavailable("云端 AI 配置的 baseUrl 不合法。")
+        raise VoiceUnavailable("云端语音识别的 baseUrl 不合法。")
     model = str(cloud.get("model") or "qwen-audio-3.0-asr-flash").strip()
     if not key:
-        raise VoiceUnavailable("云端 AI 配置缺少 apiKey，无法调用云端语音识别。")
-    timeout = float(voice.get("timeout_sec") or data.get("timeoutSec") or 120)
+        raise VoiceUnavailable(
+            f"云端语音识别缺少 API Key：请设置 voice.cloud.api_key 或环境变量 {env_name or 'DASHSCOPE_API_KEY'}。"
+        )
+    try:
+        timeout = float(cloud.get("timeout_sec") or 12.0)
+    except Exception:
+        timeout = 12.0
+    timeout = max(3.0, min(120.0, timeout))
     explicit = str(cloud.get("endpoint") or "").strip()
     if explicit:
         ep = urllib.parse.urlparse(explicit)
@@ -570,26 +741,77 @@ def _transcribe_wav_cloud(cfg: dict[str, Any], p: Path, content: bytes) -> dict[
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     else:
         # OpenAI-compatible gateways take multipart/form-data at /audio/transcriptions.
-        body, ctype = _multipart({"model": model, "response_format": "json"}, "file", p.name, content)
+        cloud_cfg = (cfg.get("voice") or {}).get("cloud") or {}
+        voice_cfg = cfg.get("voice") or {}
+        fields = {"model": model, "response_format": "json"}
+        language = cloud_cfg.get("language", "zh")
+        if language is None:
+            language = "zh"
+        language = str(language).strip()
+        prompt = str(cloud_cfg.get("prompt") or "").strip()
+        hw = "、".join(str(x).strip() for x in (voice_cfg.get("hotwords") or []) if str(x).strip())
+        if hw:
+            prompt = (prompt + (" 常用词汇：" if prompt else "常用词汇：") + hw).strip()
+        if language:
+            fields["language"] = language[:32]
+        if prompt:
+            fields["prompt"] = prompt[:1000]
+        body, ctype = _multipart(fields, "file", p.name, content)
         headers = {"Content-Type": ctype, "Accept": "application/json",
                    "Authorization": "Bearer " + key}  # never logged
     t0 = time.time()
-    try:
-        status, resp, final_url = _post_cloud(url, body, headers, timeout, label="云端语音识别")
-    except ModelUnavailable as exc:
-        raise VoiceUnavailable(str(exc)[:500]) from exc
+    attempts = 0
+    status = 0
+    resp = b""
+    final_url = url
+    last_exc: ModelUnavailable | None = None
+    # 4xx is a definitive answer: no retry, no silent engine switch.
+    # Network/timeout/5xx errors get exactly one retry on the SAME model.
+    for attempt in range(2):
+        attempts = attempt + 1
+        try:
+            status, resp, final_url = _post_cloud(url, body, headers, timeout, label="云端语音识别")
+            break
+        except ModelUnavailable as exc:
+            last_exc = exc
+            code = getattr(exc, "status_code", None)
+            if code is not None and 400 <= int(code) < 500:
+                raise VoiceUnavailable(str(exc)[:500]) from exc
+            if attempt == 0:
+                time.sleep(0.35)
+                continue
+            raise VoiceUnavailable(str(exc)[:500]) from exc
+    else:
+        raise VoiceUnavailable(str(last_exc or "云端语音识别不可用")[:500])
     elapsed_ms = int((time.time() - t0) * 1000)
     try:
         data = json.loads(resp.decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
         raise VoiceUnavailable(f"云端语音识别返回不是 JSON（HTTP {status}）") from exc
-    text = str(data.get("text") or (data.get("output") or {}).get("text") or "").strip()
+    text = ""
+    output = data.get("output") if isinstance(data.get("output"), dict) else {}
+    raw_text = data.get("text") if data.get("text") is not None else output.get("text")
+    if isinstance(raw_text, str):
+        text = raw_text.strip()
+    if not text:
+        # DashScope qwen-audio may return output.choices[0].message.content as
+        # either a string or a list of {"text": ...} parts.
+        try:
+            choices = output.get("choices") or []
+            if choices:
+                content = (choices[0] or {}).get("message", {}).get("content")
+                if isinstance(content, list):
+                    text = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict)).strip()
+                elif isinstance(content, str):
+                    text = content.strip()
+        except Exception:
+            text = ""
     if not text:
         err = str(data.get("message") or data.get("code") or "")[:200]
         raise VoiceUnavailable(f"云端语音识别没有返回文字{('：' + err) if err else '，请重试或改用文字指令。'}")
     usage = data.get("usage") or {}
     return {"text": text, "route": "cloud", "endpoint": final_url, "model": model,
-            "elapsed_ms": elapsed_ms, "bytes": len(content),
+            "elapsed_ms": elapsed_ms, "bytes": len(content), "attempts": attempts,
             "duration": usage.get("duration") or usage.get("audio_duration") or None,
             "ai_config": cfg_path, "protocol": protocol}
 

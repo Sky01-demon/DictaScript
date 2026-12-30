@@ -113,6 +113,7 @@ const EXPECTED_CALLS: Record<string, string[]> = {
   'browser.executeJs': ['browser.executeJs'],
   'desktop.mouseClick': ['desktopClick'],
   'desktop.mouseMove': ['desktopClick'],
+  'desktop.mouseDrag': ['desktopDrag'],
   'desktop.keyboard': ['desktopKeys'],
   'desktop.hotkey': ['desktopHotkey'],
   'desktop.scroll': ['desktopScroll'],
@@ -215,6 +216,7 @@ function fixturesFor(type: string, f: Fixtures): Record<string, any> {
     'table.toList': { tableVar: '{"columns":["姓名","年龄"],"rows":[["张三",18],["李四",20]]}', resultVariable: 'auditRowList' },
     'desktop.mouseClick': { clickMode: 'coordinates', x: 10, y: 20, templatePath: f.png, threshold: 0.8, button: 'left', clickCount: 1, delay: 0, moveDuration: 0 },
     'desktop.mouseMove': { x: 10, y: 20, duration: 0 },
+    'desktop.mouseDrag': { x: -10, y: 0, x2: 50, y2: 40, points: '[[0,20],[50,40]]', button: 'left', duration: 500, holdMs: 0 },
     'desktop.keyboard': { text: 'hi', interval: 0 },
     'desktop.hotkey': { keys: 'ctrl+s' },
     'desktop.scroll': { x: 10, y: 20, direction: 'down', amount: 3 },
@@ -399,6 +401,7 @@ function createMock() {
         }
       },
       desktopClick: async () => { calls.push('desktopClick'); return { success: true }; },
+      desktopDrag: async (opts: any) => { calls.push('desktopDrag'); return { success: true, released: true, to: [opts.x2, opts.y2] }; },
       desktopKeys: async () => { calls.push('desktopKeys'); return { success: true }; },
       desktopHotkey: async () => { calls.push('desktopHotkey'); return { success: true }; },
       desktopScroll: async () => { calls.push('desktopScroll'); return { success: true }; },

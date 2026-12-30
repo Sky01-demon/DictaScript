@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Silero VAD auto-endpoint state machine (pre-speech pad / short-pause tolerance).
 
-Adapted from the in-project WorkBuddy AutoEndpointVAD prototype (2026-12-24)
+Adapted from an earlier in-project AutoEndpointVAD prototype (2026-12-24)
 which was tested with pauses: 350 ms pause does not split speech, 1200 ms does,
 80 ms percussive blips are dropped, and no-speech timeout fires.  Silero VAD
 works on 512-sample (32 ms) windows at 16 kHz.  Pure-stdlib audio math keeps

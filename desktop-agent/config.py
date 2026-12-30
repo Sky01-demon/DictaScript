@@ -25,10 +25,7 @@ from urllib.parse import urlparse
 
 APP_DIR = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "free-rpa"
 DEFAULT_CONFIG_PATH = Path(os.environ.get("DESKTOP_AGENT_CONFIG", str(APP_DIR / "desktop-agent.json")))
-DEFAULT_DATA_DIR = Path(
-    os.environ.get("DESKTOP_AGENT_DATA")
-    or (Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "free-rpa" / "agent-data")
-)
+DEFAULT_DATA_DIR = Path(os.environ.get("DESKTOP_AGENT_DATA") or (Path.home() / "rpa-agent-data"))
 
 DEFAULTS: dict[str, Any] = {
     # v3: voice defaults to the local SenseVoice small ASR model (much more
@@ -57,21 +54,43 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,                       # 麦克风按钮可用；不用就不会录音/联网
         "route": "sensevoice",                 # sensevoice = 本机 AI 高精度（SenseVoice，默认）| sapi = Windows 离线兜底 | cloud | local
         "auto_stop": True,                     # 说完静止约 silence_ms 自动结束并识别
+        "review_before_send": False,            # 可选：转写先给用户修改，不直接当指令执行
         "silence_ms": 500,                     # 说完后的结束静音阈值（毫秒）r21: 0.65→0.50s；>=450 防句中停顿被切成两条指令
         "min_speech_ms": 250,                  # 有效语音至少这么久，过滤咳嗽/敲击声
         "no_speech_timeout_s": 10.0,           # 一直没说话则自动取消
+        "continuous_idle_timeout_s": 0,        # 0 = 不因空闲退出；>0 只进入待机，仍保留持续对话模式
         "sensevoice_threads": 4,               # SenseVoice CPU 线程数
         "sensevoice_model_dir": "",             # 留空使用随包 models/sensevoice（开发可用 FREE_RPA_SENSEVOICE_DIR）
+        "sensevoice_use_itn": True,             # r23: ITN normalises "f d e" -> "FDE"
+        "input_device": "",                     # "" auto (WASAPI native-rate); or device index / name substring
         "cloud": {
             "model": "qwen-audio-3.0-asr-flash",
             "endpoint": "",                    # blank => DashScope 官方 baseUrl 推导原生 endpoint；其他 baseUrl 走 OpenAI 兼容 /audio/transcriptions
             "ai_config_path": "",              # blank => 沿用 model.cloud.ai_config_path / %APPDATA%\free-rpa\ai-config.json
+            "base_url": "",                    # independent cloud ASR base URL; blank falls back to shared AI config
+            "api_key": "",                     # independent cloud ASR key; never logged/returned
+            "api_key_env": "DASHSCOPE_API_KEY",  # used when api_key blank
+            "timeout_sec": 12,
+            "language": "zh",
+            "prompt": "",
         },
         "base_url": "http://127.0.0.1:8000",   # local OpenAI-compatible /v1/audio/transcriptions (e.g. whisper.cpp server)
         "model": "whisper-1",
         "timeout_sec": 120,
         "sapi_timeout_sec": 30,                # Windows SAPI inproc recognizer timeout
         "max_record_seconds": 20,              # 麦克风录音上限，超时由 UI 自动结束
+        # r23: cloud text-model correction of the recognised transcript.
+        # Default ON per supervision spec, but ONLY called after local fast/UIA
+        # routing misses and before vision; only text is sent, never audio.
+        "llm_correction": True,
+        "llm_correction_timeout_s": 4.0,
+        "smart_correction": False,             # deprecated alias kept for old configs
+        "smart_correction_timeout_s": 4.0,
+        "hotwords": [],                        # proper nouns / phrases to prefer during correction
+        "asr_corrections": {},                 # explicit user substring map, e.g. {"示例甲":"示例乙"}; default empty
+        "tts_enabled": False,                  # optional local SAPI speech feedback (off by default)
+        "bubble_ttl_ms": 5200,                 # normal conversation bubbles fade after ~5s
+        "bubble_position": "above",            # above | bottom
     },
     "confirm_vision": True,                   # vision-derived batches need explicit confirmation by default
     "auto_execute_fast": True,                # deterministic whitelisted fast commands execute immediately
@@ -90,13 +109,13 @@ DEFAULTS: dict[str, Any] = {
     },
     # 容错策略：参考影刀「通用指令」的稳健点击/等待/循环上限思路，全部有界、可随时停止。
     #   - 操作前等待目标附近画面稳定（最多 pre_ready_timeout_ms）
-    #   - 视觉点击后等待目标区域画面变化或前台窗口变化；未变化最多重试 click_max_attempts 次
+    #   - 物理点击只发一次，未见反馈停下；旧配置的重试次数不再导致重复按键。
     #   - 打开白名单程序后轮询窗口出现（最多 open_window_timeout_ms），不再固定 sleep
     "tolerance": {
         "verify_clicks": True,
         "pre_ready_timeout_ms": 700,
         "ready_stable_ms": 180,
-        "click_max_attempts": 5,
+        "click_max_attempts": 1,
         "click_verify_timeout_ms": 1500,
         "click_verify_interval_ms": 140,
         "verify_radius_px": 150,
@@ -104,10 +123,26 @@ DEFAULTS: dict[str, Any] = {
         "open_window_timeout_ms": 6000,
         "open_window_poll_ms": 180,
     },
+    # r24: long-task safety budgets.  Default increased from 10 to 30 minutes;
+    # human confirmation wait time is paused by TaskRunner and not charged.
+    "task": {
+        "max_steps": 12,
+        "max_retries": 2,
+        "max_seconds": 1800.0,
+    },
+    # r25: voice floating window edge snapping / optional auto-hide.
+    "ui": {
+        "edge_snap": True,
+        "edge_auto_hide": False,
+        "answer_font_size": 14,
+    },
     "data_dir": str(DEFAULT_DATA_DIR),
     "safety": {
+        "block_pointer": False,  # When true, disable coordinate presses/drags entirely.
+        "pointer_mode": "independent",  # physical = ask each batch; physical_direct = explicit profile opt-in.
         "allowed_actions": ["click", "move", "scroll", "type", "key", "hotkey", "open", "open_url", "wait", "ask", "done",
-                            "press", "settext"],
+                            "press", "settext", "draw", "screenshot", "window_close",
+                            "drag", "window_transform"],
         "allowed_open_apps": ["calc", "notepad", "charmap", "explorer", "mspaint"],
         "blocked_hotkeys": ["win+r", "win+l", "win+x", "ctrl+alt+delete", "alt+f4", "ctrl+shift+esc", "win+s", "win+q"],
         "repeat_threshold": 3,                 # same side-effecting action累计 N times in one batch → stop
@@ -234,8 +269,12 @@ def load_config(path: str | os.PathLike | None = None) -> dict[str, Any]:
     if isinstance(safety, dict) and isinstance(safety.get("allowed_actions"), list):
         old = {"click", "move", "scroll", "type", "key", "hotkey", "open", "wait", "ask", "done"}
         acts = safety["allowed_actions"]
-        if set(acts) in (old, old | {"press", "settext"}):
-            for _new_action in ("press", "settext", "open_url"):
+        legacy_known = old | {"press", "settext", "open_url"}
+        if set(acts).issubset(legacy_known | {"draw", "screenshot", "window_close", "drag", "window_transform"}):
+            # r23/r25: union ONLY these new safe low-risk capabilities. Never add
+            # dangerous/command actions and never touch permanent grants.
+            for _new_action in ("press", "settext", "open_url", "draw", "screenshot", "window_close",
+                                "drag", "window_transform"):
                 if _new_action not in acts:
                     acts.append(_new_action)
             safety["allowed_actions"] = acts
@@ -250,7 +289,8 @@ def save_config(cfg: dict[str, Any], path: str | os.PathLike | None = None) -> P
     p.parent.mkdir(parents=True, exist_ok=True)
     out = default_config()
     for k in ("model", "voice", "confirm_vision", "auto_execute_fast", "max_actions_per_batch",
-              "takeover_pixels", "stop_hotkey", "screenshot", "tolerance", "data_dir", "safety", "network"):
+              "takeover_pixels", "stop_hotkey", "screenshot", "tolerance", "task", "ui",
+               "data_dir", "safety", "network", "hotkeys", "double_esc"):
         if k in cfg:
             out[k] = cfg[k]
     out["local_only"] = (str((out.get("model") or {}).get("route") or "cloud").lower() == "local")
@@ -400,8 +440,24 @@ def ensure_data_dirs(cfg: dict[str, Any]) -> dict[str, Path]:
 
 
 def public_config(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Config without any api_key value (for logs/UI)."""
+    """Config copy with credential-shaped fields redacted at every depth."""
+    secret_names = ("api_key", "apikey", "token", "access_token", "auth_token", "refresh_token",
+                    "client_secret", "secret_key", "private_key", "password", "passwd",
+                    "authorization", "credential")
+    def redact(value: Any) -> Any:
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                norm = str(key).strip().lower().replace("-", "_")
+                if (isinstance(item, str) and item and any(
+                        norm == n or norm.endswith("_" + n) or norm.endswith(n)
+                        for n in secret_names)):
+                    out[key] = "***"
+                else:
+                    out[key] = redact(item)
+            return out
+        if isinstance(value, list):
+            return [redact(x) for x in value]
+        return value
     out = json.loads(json.dumps(cfg))
-    if isinstance(out.get("model"), dict):
-        out["model"]["api_key"] = "***" if out["model"].get("api_key") else ""
-    return out
+    return redact(out)

@@ -77,6 +77,13 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
 
 
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+user32.SendInput.restype = wintypes.UINT
+user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+user32.SetCursorPos.restype = wintypes.BOOL
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
+
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
 
@@ -93,16 +100,47 @@ MOUSEEVENTF_MIDDLEUP = 0x0040
 MOUSEEVENTF_WHEEL = 0x0800
 MOUSEEVENTF_HWHEEL = 0x01000
 
+_MOUSE_DOWN_FLAGS = {
+    "left": MOUSEEVENTF_LEFTDOWN,
+    "right": MOUSEEVENTF_RIGHTDOWN,
+    "middle": MOUSEEVENTF_MIDDLEDOWN,
+}
+_MOUSE_UP_FLAGS = {
+    "left": MOUSEEVENTF_LEFTUP,
+    "right": MOUSEEVENTF_RIGHTUP,
+    "middle": MOUSEEVENTF_MIDDLEUP,
+}
+_MOUSE_VK = {"left": 0x01, "right": 0x02, "middle": 0x04}
+_BUTTON_EVENTS = {*_MOUSE_DOWN_FLAGS.values(), *_MOUSE_UP_FLAGS.values()}
 
-def _send_inputs(items: list[INPUT]) -> None:
+
+class InputRejected(OSError):
+    """Win32 explicitly reported zero inserted events (not an unknown result)."""
+
+
+def _input_error_detail() -> str:
+    code = ctypes.get_last_error()
+    reason = "，系统拒绝访问，请检查目标窗口权限" if code == 5 else ""
+    return f"GetLastError={code}{reason}"
+
+
+def _send_inputs(items: list[INPUT]) -> int:
+    """Require every event to be accepted; zero/partial sends are failures."""
     if not items:
-        return
+        return 0
     arr = (INPUT * len(items))(*items)
     size = ctypes.sizeof(INPUT)
+    # Win32 can reject input without setting an error (e.g. UIPI). A
+    # successfully returned count below the batch size means some actions
+    # (a button release, a key, a click) did not happen and must not be
+    # reported as success. Callers that own multi-step gestures still handle
+    # cleanup on the raised error.
+    ctypes.set_last_error(0)
     sent = user32.SendInput(len(items), arr, size)
     if sent != len(items):
-        # 输入被拒（如目标窗口提权）时由调用方通过结果判定，这里不抛错以免打断流程
-        pass
+        error_type = InputRejected if sent == 0 else OSError
+        raise error_type(f"SendInput 失败: {sent}/{len(items)} ({_input_error_detail()})")
+    return sent
 
 
 def _vk_input(vk: int, up: bool = False) -> INPUT:
@@ -117,7 +155,18 @@ def _vk_input(vk: int, up: bool = False) -> INPUT:
 
 
 def press_vk(vk: int, hold_ms: int = 15) -> None:
-    _send_inputs([_vk_input(vk), _vk_input(vk, up=True)])
+    # Down and up are separate strict sends. If the down was accepted but a
+    # later failure occurs, always attempt the matching up so a key is not
+    # left held (which could keep typing/repeating until the user intervenes).
+    try:
+        _send_inputs([_vk_input(vk)])
+    except BaseException:
+        try:
+            _send_inputs([_vk_input(vk, up=True)])
+        except Exception:
+            pass
+        raise
+    _send_inputs([_vk_input(vk, up=True)])
     if hold_ms > 0:
         time.sleep(hold_ms / 1000.0)
 
@@ -126,16 +175,25 @@ def hotkey(vks: list[int]) -> None:
     """按顺序组合按键，例如 [VK_CONTROL, ord('A')]。"""
     downs = [_vk_input(v) for v in vks]
     ups = [_vk_input(v, up=True) for v in reversed(vks)]
-    _send_inputs(downs)
-    time.sleep(0.02)
-    _send_inputs(ups)
-    time.sleep(0.02)
+    try:
+        _send_inputs(downs)
+    except BaseException:
+        try:
+            _send_inputs(ups)
+        except Exception:
+            pass
+        raise
+    try:
+        time.sleep(0.02)
+    finally:
+        _send_inputs(ups)
+        time.sleep(0.02)
 
 
 def type_text(text: str, interval_ms: int = 0) -> None:
     """用 Unicode 注入逐字输入（中文/emoji 都可靠，不依赖剪贴板与输入法）。"""
     units = text.encode("utf-16-le")
-    inputs: list[INPUT] = []
+    pairs: list[tuple[INPUT, INPUT]] = []
     for i in range(0, len(units), 2):
         code = int.from_bytes(units[i : i + 2], "little")
         down = INPUT()
@@ -152,15 +210,50 @@ def type_text(text: str, interval_ms: int = 0) -> None:
         up.u.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
         up.u.ki.time = 0
         up.u.ki.dwExtraInfo = 0
-        inputs.extend([down, up])
-    _send_inputs(inputs)
-    if interval_ms > 0:
-        time.sleep(len(text) * interval_ms / 1000.0)
+        pairs.append((down, up))
+    for down, up in pairs:
+        try:
+            _send_inputs([down])
+        except BaseException:
+            try:
+                _send_inputs([up])
+            except Exception:
+                pass
+            raise
+        _send_inputs([up])
+        if interval_ms > 0:
+            time.sleep(interval_ms / 1000.0)
 
 
-def mouse_move(x: int, y: int) -> None:
-    user32.SetCursorPos(int(x), int(y))
+def mouse_move(x: int, y: int, *, strict: bool = False) -> None:
+    if strict:
+        ctypes.set_last_error(0)
+    moved = user32.SetCursorPos(int(x), int(y))
+    if strict and not moved:
+        raise OSError(f"SetCursorPos 失败 ({_input_error_detail()})")
     time.sleep(0.01)
+
+
+def mouse_move_to(x: int, y: int) -> None:
+    """Drag must stop before pressing/moving further if positioning was refused."""
+    mouse_move(x, y, strict=True)
+
+
+def mouse_button_pressed(button: str) -> bool:
+    """Only the high bit indicates current state; the low bit records a past press."""
+    return bool(user32.GetAsyncKeyState(_MOUSE_VK[button]) & 0x8000)
+
+
+def mouse_down(button: str = "left") -> None:
+    """Send only the button-down half of a click (for drag/hold gestures)."""
+    flag = _MOUSE_DOWN_FLAGS.get(str(button or "left").lower(), MOUSEEVENTF_LEFTDOWN)
+    _send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flag, 0, 0)))])
+
+
+def mouse_up(button: str = "left") -> None:
+    """Send only the button-up half (safe to call in a drag finally guard)."""
+    flag = _MOUSE_UP_FLAGS.get(str(button or "left").lower(), MOUSEEVENTF_LEFTUP)
+    _send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flag, 0, 0)))])
 
 
 def mouse_click(x: int, y: int, button: str = "left", click_count: int = 1, interval_ms: int = 60) -> None:
@@ -174,12 +267,17 @@ def mouse_click(x: int, y: int, button: str = "left", click_count: int = 1, inte
     mouse_move(x, y)
     time.sleep(0.03)
     for i in range(max(1, int(click_count))):
-        _send_inputs(
-            [
-                INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, down_flag, 0, 0))),
-                INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, up_flag, 0, 0))),
-            ]
-        )
+        down_evt = INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, down_flag, 0, 0)))
+        up_evt = INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, up_flag, 0, 0)))
+        try:
+            _send_inputs([down_evt])
+        except BaseException:
+            try:
+                _send_inputs([up_evt])
+            except Exception:
+                pass
+            raise
+        _send_inputs([up_evt])
         if i + 1 < click_count:
             time.sleep(interval_ms / 1000.0)
 

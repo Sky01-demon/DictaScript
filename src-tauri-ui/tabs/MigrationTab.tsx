@@ -27,11 +27,11 @@ const NEXT = [
 ];
 
 const CONSTRAINTS = [
-  ['中文路径', '工作区路径含中文时，MinGW 的 windres/dlltool 处理中文路径会失败。构建脚本把工具链、target 目录与图标复制到用户目录下的 ASCII 路径（可用 RPA_TOOLCHAIN、RPA_TARGET_DIR、RPA_ASSETS_DIR 覆盖），并用 TAURI_CONFIG 覆盖配置中的图标路径。'],
+  ['中文路径', '工作区含中文时 MinGW 的 windres/dlltool 可能失败。构建脚本支持把工具链、target、图标放 ASCII 路径（RPA_TOOLCHAIN / RPA_TARGET_DIR / RPA_ASSETS_DIR）。'],
   ['crate-type', 'Rust GNU 工具链链接 cdylib 时会出现 export ordinal too large；Tauri 桌面应用只需把 [lib] crate-type 设为 ["rlib"]。'],
   ['Nuitka + Python 3.13', 'Nuitka 4.4.3 不允许 Python 3.13 使用 --mingw64；项目改用 Python 3.12 虚拟环境，并加 --experimental=force-accept-windows-gcc 接受 MSYS2 gcc。'],
   ['加固 ≠ 加密', 'Nuitka 加固能对抗 strings / 解包 / 静态扫描，但密钥随包分发，挡不住调试器与内存转储；API Key、账号等真正机密不要放客户端。'],
-  ['Electron 未删除', '原 Electron 1.7.1 继续可用；Tauri 版作为 Next 并行推进，逐项对齐功能后再切换默认入口，避免迁移过程中功能倒退。'],
+  ['Electron 为遗留入口', '旧 Electron 代码暂保留供对照；默认构建和发布入口为 Tauri 版，新部署请勿使用 Electron。'],
 ];
 
 const MigrationTab: React.FC<Props> = ({ info }) => {

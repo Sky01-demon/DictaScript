@@ -1,11 +1,11 @@
 /**
  * e2e 公共入口：解析「这次要测哪一个打包版 exe」。
  *
- * 为什么要有它：以前每个 e2e 都写死一份部署副本，而那份副本可能比仓库源码旧很多
- * （实测差了一天、81 个源文件）。跑旧构建时断言照样全绿 —— 这是最难发现的「假通过」。
+ * 为什么要有它：以前每个 e2e 都写死 D 盘部署目录，而那份副本可能比仓库源码旧很多
+ * （本机实测差了一天、81 个源文件）。跑旧构建时断言照样全绿 —— 这是最难发现的「假通过」。
  * 现在的规则：
  *   1) FREE_RPA_EXE 指定 → 就用它（文件不存在直接报错，不再等 spawn 失败后一脸茫然）；
- *   2) 没指定 → 用「仓库 release/win-unpacked」里的构建；
+ *   2) 没指定 → 在「仓库 release/win-unpacked」与 FREE_RPA_LEGACY_DIR（可选）里挑**构建更新**的那份；
  *   3) 开跑前打印用的是哪份构建 + 构建时间（构建时间以 resources/app.asar 为准）；
  *   4) 若这份构建比仓库源码还旧，打醒目横幅提示「先 npm run build」——旧构建的绿不作数。
  *
@@ -26,6 +26,10 @@ const path = require('path');
 })();
 
 const ROOT = path.join(__dirname, '..');
+/** 可选的历史部署目录（用 FREE_RPA_LEGACY_DIR 指定，不再写死作者磁盘） */
+const LEGACY_EXE = process.env.FREE_RPA_LEGACY_DIR
+  ? path.join(process.env.FREE_RPA_LEGACY_DIR, 'Free-RPA.exe')
+  : '';
 
 /** 同步写 fd 1：即使套件后面异常退出，这几行也不会被异步缓冲吞掉 */
 function defaultLog(line) {
@@ -88,7 +92,7 @@ function resolveExe(log = defaultLog) {
     exe = full;
     how = 'FREE_RPA_EXE 指定';
   } else {
-    exe = chooseFreshest([path.join(ROOT, 'release', 'win-unpacked', 'Free-RPA.exe')]);
+    exe = chooseFreshest([path.join(ROOT, 'release', 'win-unpacked', 'Free-RPA.exe'), LEGACY_EXE]);
     if (!exe) {
       throw new Error('找不到打包版：先构建出 release/win-unpacked/Free-RPA.exe，或用 FREE_RPA_EXE 指定路径');
     }
@@ -108,4 +112,4 @@ function resolveExe(log = defaultLog) {
   return exe;
 }
 
-module.exports = { resolveExe, chooseFreshest, buildTime, newestSource, ROOT };
+module.exports = { resolveExe, chooseFreshest, buildTime, newestSource, ROOT, LEGACY_EXE };

@@ -199,6 +199,13 @@ def _build_steps(actions: list[dict[str, Any]], exec_res: dict[str, Any],
             continue
         if name in ("ask", "done"):
             continue
+        if (name in ('app_launch', 'page_export','product_batch','wechat_session','wechat_window','wechat_entry',
+                     'browser_tab_close','browser_scroll_end','browser_review') or r.get('independent')
+                or (name == 'window_close' and a.get('title') == '微信')):
+            # Live foreground identity and per-turn consent cannot be replayed.
+            failures.append({'step':start_index+len(steps), 'action':name,
+                             'detail':'此动作依赖当次窗口身份或单次确认，不能自动录制。'})
+            continue
         n = start_index + len(steps)
         s: dict[str, Any] = {"step": n, "index": n, "action": name, "ok": True}
         if name in ("press", "settext"):
@@ -250,6 +257,35 @@ def _build_steps(actions: list[dict[str, Any]], exec_res: dict[str, Any],
         elif name == "move":
             s["px"] = r.get("screen_x"); s["py"] = r.get("screen_y")
             s["x"] = a.get("x"); s["y"] = a.get("y")
+        elif name == "drag":
+            s["x"] = a.get("x"); s["y"] = a.get("y")
+            s["x2"] = a.get("x2"); s["y2"] = a.get("y2")
+            s["button"] = str(a.get("button") or "left")
+            s["duration"] = int(a.get("duration") or a.get("duration_ms") or 500)
+            s["hold_ms"] = int(a.get("hold_ms") if a.get("hold_ms") is not None else 80)
+            s["screen"] = [w, h]
+            if r.get("screen_x") is not None and r.get("screen_y") is not None:
+                s["px"] = int(r["screen_x"]); s["py"] = int(r["screen_y"])
+            elif w and h and a.get("x") is not None:
+                s["px"] = int(round(float(a["x"]) / 1000.0 * max(0, w - 1)))
+                s["py"] = int(round(float(a["y"]) / 1000.0 * max(0, h - 1)))
+            if r.get("to_screen_x") is not None and r.get("to_screen_y") is not None:
+                s["to_px"] = int(r["to_screen_x"]); s["to_py"] = int(r["to_screen_y"])
+            elif w and h and a.get("x2") is not None:
+                s["to_px"] = int(round(float(a["x2"]) / 1000.0 * max(0, w - 1)))
+                s["to_py"] = int(round(float(a["y2"]) / 1000.0 * max(0, h - 1)))
+            if isinstance(a.get("points"), list) and a["points"]:
+                if w and h:
+                    s["points_px"] = [
+                        [int(round(float(p[0]) / 1000.0 * max(0, w - 1))),
+                         int(round(float(p[1]) / 1000.0 * max(0, h - 1)))]
+                        for p in a["points"]
+                    ]
+                else:
+                    s["points"] = a["points"]
+            anchor = _normalize_anchor(anchors.get(i))
+            if anchor:
+                s["anchor"] = anchor
         elif name in ("hotkey", "key"):
             s["keys"] = str(a.get("keys") or "")
         elif name == "wait":
@@ -260,6 +296,13 @@ def _build_steps(actions: list[dict[str, Any]], exec_res: dict[str, Any],
             if a.get("x") is not None and w and h:
                 s["px"] = int(round(float(a["x"]) / 1000.0 * max(0, w - 1)))
                 s["py"] = int(round(float(a["y"]) / 1000.0 * max(0, h - 1)))
+        elif name == "draw":
+            # r23 RE/SD: screen annotation is pure display, replayable and
+            # zero-model. Preserve its declarative parameters (no anchors).
+            for _k in ("kind", "x", "y", "size", "color", "width", "text",
+                       "points", "duration_ms", "smooth"):
+                if _k in a:
+                    s[_k] = a[_k]
         elif name == "open":
             s["app"] = str(a.get("app") or "")
             from actions import OPEN_APPS

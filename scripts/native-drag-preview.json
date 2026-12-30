@@ -1,0 +1,13 @@
+{
+  "name": "仅供 run-native-workflow.mjs --dry-run 预演；坐标不对应实际画布",
+  "dryRunOnly": true,
+  "nodes": [
+    { "id": "s", "type": "startEnd", "position": { "x": 420, "y": 40 }, "data": { "activityType": "start", "label": "开始" } },
+    { "id": "stroke", "type": "activity", "position": { "x": 420, "y": 150 }, "data": {
+      "activityType": "desktop.mouseDrag", "label": "仅预演折线",
+      "config": { "x": 420, "y": 320, "x2": 600, "y2": 320, "points": "[[510,360],[600,320]]", "button": "left", "duration": 1200, "holdMs": 0, "failOnError": true }
+    } },
+    { "id": "e", "type": "startEnd", "position": { "x": 420, "y": 260 }, "data": { "activityType": "flow.end", "label": "结束" } }
+  ],
+  "edges": [ { "id": "a", "source": "s", "target": "stroke" }, { "id": "b", "source": "stroke", "target": "e" } ]
+}

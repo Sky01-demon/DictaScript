@@ -1,6 +1,7 @@
 import { Node, Edge } from '@xyflow/react';
 import { PageObject, RpaElement, Variable } from '../types';
 import { executeActivity, ExecutionContext } from './executors/activity-router';
+import { MouseReleaseError } from '../utils/desktop-drag';
 import { resolvePath, formatValue, getVariableBindings } from '../utils/expression-parser';
 import { parseForCount, parseWaitMs } from '../utils/flow-params';
 
@@ -282,6 +283,11 @@ export class WorkflowEngine {
       // Execute the activity
       const result = await executeActivity(context);
 
+      // 松键失败后任何输入都可能变成拖动，包括异常处理和重试；此时不允许 failOnError 关闭保护。
+      if (exeNode.activityType === 'desktop.mouseDrag' && result?.released === false) {
+        throw new MouseReleaseError(result.error);
+      }
+
       // failOnError（可选，默认 false 保持旧流程行为）：一些组件（uia.click /
       // uia.setValue / desktop.hotkey / system.startProcess ...）失败时返回
       // {success:false} 而不是抛错，旧引擎会照样把整个流程报成功。生成脚本
@@ -476,6 +482,7 @@ export class WorkflowEngine {
             }
             break;
           } catch (retryErr: any) {
+            if (retryErr instanceof MouseReleaseError) throw retryErr;
             // 停止/暂停/循环信号都要原样上抛，不能被重试吞掉
             if (retryErr.message === 'STOP_REQUESTED' || retryErr.message === 'PAUSE_REQUESTED' || isLoopSignal(retryErr.message)) {
               throw retryErr;
@@ -522,6 +529,7 @@ export class WorkflowEngine {
         try {
           if (mainTarget) await this.executeFromNode(mainTarget, childVisited, options);
         } catch (err: any) {
+          if (err instanceof MouseReleaseError) throw err; // 跳过工作流的 catch、finally 及后续节点
           if (err.message === 'STOP_REQUESTED' || err.message === 'PAUSE_REQUESTED' || isLoopSignal(err.message)) throw err;
           context.setVariable('_error', err.message);
           if (catchTarget) {

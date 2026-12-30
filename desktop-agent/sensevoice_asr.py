@@ -15,6 +15,7 @@ pointed to via voice.sensevoice_model_dir / FREE_RPA_SENSEVOICE_DIR.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
@@ -86,7 +87,8 @@ def _get_recognizer(cfg: dict[str, Any] | None = None):
     except Exception:
         threads = 4
     threads = max(1, min(8, threads))
-    key = (str(model_dir.resolve()), threads)
+    use_itn = bool((voice or {}).get("sensevoice_use_itn", True))
+    key = (str(model_dir.resolve()), threads, use_itn)
     with _LOCK:
         if _RECOGNIZER is not None and _RECOGNIZER_KEY == key:
             return _RECOGNIZER
@@ -100,7 +102,8 @@ def _get_recognizer(cfg: dict[str, Any] | None = None):
                 tokens=str(model_dir / "tokens.txt"),
                 num_threads=threads,
                 language="zh",
-                use_itn=False,  # plain lexical text, no punctuation/ITN artifacts in commands
+                # r23: ITN fixes "f d e" -> "FDE" at zero extra latency.
+                use_itn=use_itn,
                 debug=False,
             )
         except Exception as exc:  # noqa: BLE001
@@ -136,34 +139,25 @@ def resolve_vad_model_path(cfg: dict[str, Any] | None = None) -> Path:
 
 
 def _load_wav_16k_mono(p: Path):
-    import numpy as np
+    """Read WAV via the shared anti-aliased resampler (no linear np.interp)."""
     try:
-        with wave.open(str(p), "rb") as w:
-            nch = int(w.getnchannels())
-            sw = int(w.getsampwidth())
-            sr = int(w.getframerate())
-            raw = w.readframes(w.getnframes())
+        from audio_resample import read_wav_to_float16k
+        a, _info = read_wav_to_float16k(str(p))
+        if len(a) == 0:
+            raise SenseVoiceAsrError("语音文件为空。")
+        return a.astype("float32")
+    except SenseVoiceAsrError:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise SenseVoiceAsrError(f"无法读取 WAV 语音文件：{type(exc).__name__}: {exc}") from exc
-    if sw != 2:
-        raise SenseVoiceAsrError(f"仅支持 16-bit PCM WAV（当前 {sw * 8}-bit）")
-    if not raw:
-        raise SenseVoiceAsrError("语音文件为空。")
-    a = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    if nch > 1:
-        try:
-            a = a.reshape(-1, nch).mean(axis=1)
-        except Exception:
-            a = a[: (len(a) // nch) * nch].reshape(-1, nch).mean(axis=1)
-    if sr != 16000:
-        n = max(1, int(round(len(a) * 16000.0 / float(sr))))
-        if len(a) <= 1:
-            a = np.zeros((n,), dtype=np.float32)
-        else:
-            xp = np.linspace(0.0, 1.0, num=len(a), endpoint=True)
-            x = np.linspace(0.0, 1.0, num=n, endpoint=True)
-            a = np.interp(x, xp, a).astype(np.float32)
-    return a.astype(np.float32)
+
+
+def normalize_sensevoice_text(text: str) -> str:
+    """Trim end punctuation and conservative leading interjections; keep ITN."""
+    s = str(text or "").strip()
+    s = re.sub(r"[\s。.!！?？,，、;；:：]+$", "", s).strip()
+    s = re.sub(r"^(?:嗯+|嗯哼|呃+|额+|啊+|哦+|噢+|唔+|哎+|唉+)[\s，,、]*", "", s).strip()
+    return s
 
 
 def transcribe_wav_sensevoice(wav_path: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -175,12 +169,16 @@ def transcribe_wav_sensevoice(wav_path: str, cfg: dict[str, Any] | None = None) 
     rec = _get_recognizer(cfg)
     import numpy as np
     t0 = time.time()
-    stream = rec.create_stream()
-    stream.accept_waveform(16000, samples)
-    rec.decode_stream(stream)
+    # Shared recognizer: stream creation, accept, decode and result must all
+    # happen inside the lock (sherpa-onnx native decode is not thread-safe).
+    with _LOCK:
+        stream = rec.create_stream()
+        stream.accept_waveform(16000, samples)
+        rec.decode_stream(stream)
+        result = stream.result
+        raw_text = str(getattr(result, "text", "") or "").strip()
     elapsed_ms = int((time.time() - t0) * 1000)
-    result = stream.result
-    text = str(getattr(result, "text", "") or "").strip()
+    text = normalize_sensevoice_text(raw_text)
     if not text:
         raise SenseVoiceAsrError("没有听清语音内容，请靠近麦克风重说一遍（或改用文字输入）。")
     lang = str(getattr(result, "lang", "") or "")
@@ -191,6 +189,7 @@ def transcribe_wav_sensevoice(wav_path: str, cfg: dict[str, Any] | None = None) 
         "model": "SenseVoiceSmall int8 (sherpa-onnx)",
         "engine": "sherpa-onnx/SenseVoiceSmall",
         "language": lang,
+        "raw_text_len": len(raw_text), "use_itn": bool(((cfg or {}).get("voice") or {}).get("sensevoice_use_itn", True)),
         "elapsed_ms": elapsed_ms,
         "audio_samples": int(len(samples)),
         "bytes": p.stat().st_size,

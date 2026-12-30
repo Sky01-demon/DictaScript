@@ -151,7 +151,17 @@ class ContinuousModeTests(unittest.TestCase):
             texts = ["第一轮指令", "第二轮指令"]
             def fake_transcribe(*a, **k):
                 return {"text": texts.pop(0), "route": "sensevoice"}
-            with mock.patch.object(webui, "MicRecorder", FakeAutoRecorder), \
+            # After the two scripted utterances, leave the mic open for stop.
+            # Otherwise a third 30 ms timer races the assertion and consumes
+            # a nonexistent transcript while the temp directory is removed.
+            class TwoUtterances(FakeAutoRecorder):
+                def start(self, wav_path):
+                    if texts:
+                        return super().start(wav_path)
+                    self.path = Path(wav_path)
+                    self.path.write_bytes(b'RIFFwaiting')
+
+            with mock.patch.object(webui, "MicRecorder", TwoUtterances), \
                     mock.patch.object(model_client, "transcribe_wav", side_effect=fake_transcribe), \
                     mock.patch.object(api.agent, "run", side_effect=fake_run):
                 r = api.set_continuous(True)
@@ -159,13 +169,15 @@ class ContinuousModeTests(unittest.TestCase):
                 deadline = time.time() + 5.0
                 while len(calls) < 2 and time.time() < deadline:
                     time.sleep(0.02)
-                self.assertGreaterEqual(len(calls), 2, f"expected two automatic turns; calls={calls}")
+                self.assertEqual(calls, ["第一轮指令", "第二轮指令"])
                 self.assertTrue(api.get_state()["continuous"])
                 deadline = time.time() + 2.0
                 while not api.get_state()["voice_recording"] and time.time() < deadline:
                     time.sleep(0.02)
                 self.assertTrue(api.get_state()["voice_recording"])
+                waiting = api._recorder
                 api.set_continuous(False)
+                self.assertTrue(waiting.cancelled)
                 time.sleep(0.15)
                 n_after_stop = len(calls)
                 time.sleep(0.5)

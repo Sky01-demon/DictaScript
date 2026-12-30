@@ -12,6 +12,8 @@ import { useUIStore } from '../../store/ui-store';
 interface Props {
   open: boolean;
   onClose: () => void;
+  launchVoiceAssistant: () => void;
+  voiceLaunching: boolean;
 }
 
 interface ChatMsg {
@@ -90,7 +92,7 @@ function buildChatSystem(system: string, catalog: any[]): string {
  * 编辑器 AI 助手：对话 + 用自然语言生成流程并应用到画布。
  * 模型配置（Base URL / 模型 / Key）与工作台共用同一份本机配置（%APPDATA%/free-rpa/ai-config.json）。
  */
-const AiAssistantModal: React.FC<Props> = ({ open, onClose }) => {
+const AiAssistantModal: React.FC<Props> = ({ open, onClose, launchVoiceAssistant, voiceLaunching }) => {
   const loadWorkflow = useWorkflowStore((s) => s.loadWorkflow);
   const [tab, setTab] = useState<'chat' | 'gen'>('gen');
   const [showConfig, setShowConfig] = useState(false);
@@ -347,25 +349,6 @@ const AiAssistantModal: React.FC<Props> = ({ open, onClose }) => {
     }
   };
 
-  const launchVoiceAssistant = async () => {
-    try {
-      const paths = await getNextApi().app.paths();
-      const exeDir = String(paths?.exeDir || '').trim();
-      const exePath = exeDir ? `${exeDir}\\voice-assistant\\Free-RPA-Voice-Assistant.exe` : '';
-      const electron = (window as any).electronAPI;
-      const st = exePath && electron?.fsExists ? await electron.fsExists(exePath) : null;
-      if (!exePath || !st?.isFile) {
-        message.warning('未找到随包的语音助手（voice-assistant\\Free-RPA-Voice-Assistant.exe）。请使用新 release / 安装版；开发模式可运行仓库根「启动Free-RPA语音助手.cmd」。');
-        return;
-      }
-      const res = await electron.process.start({ filePath: exePath, args: '--ui', workDir: exeDir });
-      if (res && res.success === false) throw new Error(res.error || '启动失败');
-      message.success('已启动语音 / 录制脚本助手：Ctrl+Alt+V 开关录音，双击 Esc 急停');
-    } catch (e: any) {
-      message.warning('启动语音助手失败：' + (e?.message || String(e)));
-    }
-  };
-
   const keyReady = !!config?.hasKey;
 
   return (
@@ -391,7 +374,8 @@ const AiAssistantModal: React.FC<Props> = ({ open, onClose }) => {
           <Button size="small" icon={<SettingOutlined />} onClick={() => setShowConfig(v => !v)}>
             {showConfig ? '收起模型配置' : '模型配置'}
           </Button>
-          <Button size="small" icon={<AudioOutlined />} onClick={launchVoiceAssistant}>
+          <Button size="small" icon={<AudioOutlined />} onClick={launchVoiceAssistant} loading={voiceLaunching}
+            title="打开语音助手浮窗，不会自动录音">
             语音操作屏幕 / 录制脚本
           </Button>
           <span className="rpa-help">

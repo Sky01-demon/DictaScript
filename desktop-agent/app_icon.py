@@ -7,7 +7,23 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+VOICE_NAME = 'DictaScript 语音助手'
+CLI_STEM = 'DictaScript-Voice-CLI'
+VOICE_APP_ID = 'DictaScript.VoiceAssistant'
 _HICONS: list[int] = []
+
+
+def set_app_identity() -> bool:
+    """Set this GUI's taskbar identity before the first native window exists."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        assign = ctypes.WinDLL('shell32').SetCurrentProcessExplicitAppUserModelID
+        assign.argtypes = [wintypes.LPCWSTR]
+        assign.restype = ctypes.c_long
+        return assign(VOICE_APP_ID) == 0
+    except (AttributeError, OSError):
+        return False
 
 
 def _base_dir() -> Path:

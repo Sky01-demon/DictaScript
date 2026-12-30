@@ -22,12 +22,17 @@ from config import ensure_data_dirs  # noqa: F401  (used by callers; kept for co
 ALLOWED_ACTIONS = {"click", "move", "scroll", "type", "key", "hotkey", "open", "open_url", "wait", "ask", "done",
                    # UIA 元素动作（Freefall 的 press #N / type #N 思路）：target 只能引用
                    # 服务端本轮生成的 UIA 快照编号，模型不能自带任意描述符。
-                   "press", "settext"}
+                   "press", "settext",
+                   # r23: local screen annotation + screenshot and safe window close.
+                   "draw", "screenshot", "window_close",
+                   # r25: drag / canvas stroke and native window move/resize.
+                   "drag", "window_transform"}
 ALLOWED_BUTTONS = {"left", "right", "middle"}
 ALLOWED_DIRECTIONS = {"up", "down", "left", "right"}
 SINGLE_KEYS = {
     "enter", "return", "esc", "escape", "tab", "backspace", "delete", "del", "space",
     "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+    "volumeup", "volumedown", "volumemute", "playpause", "nexttrack", "prevtrack",
 } | {f"f{i}" for i in range(1, 13)} | set("abcdefghijklmnopqrstuvwxyz0123456789")
 MODIFIERS = {"ctrl", "control", "shift", "alt", "option", "win", "windows", "cmd", "super"}
 OPEN_APPS = {
@@ -78,6 +83,15 @@ def _num(v: Any, name: str, lo: float, hi: float, *, integer: bool = False, erro
             return lo
         raise ActionPlanError(msg)
     return int(v) if integer else float(v)
+
+
+def _clamp_int(v: Any, name: str, lo: int, hi: int, default: int) -> int:
+    """Integer-clamp timing fields (drag duration/hold) instead of rejecting."""
+    if v is None:
+        return int(default)
+    if not _is_num(v) or (isinstance(v, float) and float(v) != int(v)):
+        raise ActionPlanError(f"{name} 必须是整数（当前 {v!r}）")
+    return max(lo, min(hi, int(v)))
 
 
 def _norm_keys(raw: Any) -> str:
@@ -134,10 +148,69 @@ def validate_action(raw: Any, cfg: dict[str, Any] | None = None,
     if not isinstance(raw, dict):
         raise ActionPlanError("每个动作必须是 JSON 对象")
     name = str(raw.get("action") or "").strip().lower()
-    if name not in allowed_actions:
+    if name not in allowed_actions or name not in ALLOWED_ACTIONS:
         raise ActionPlanError(f"不支持的动作：{name!r}（允许：{', '.join(sorted(allowed_actions))}）")
     a: dict[str, Any] = {"action": name}
-    if name in ("click", "move"):
+    if name == "drag":
+        for k in ("x", "y"):
+            if k not in raw:
+                raise ActionPlanError(f"drag 缺少起点坐标 {k}")
+        a["x"] = _num(raw.get("x"), "x", 0, 1000)
+        a["y"] = _num(raw.get("y"), "y", 0, 1000)
+        button = str(raw.get("button") or "left").strip().lower()
+        if button not in ALLOWED_BUTTONS:
+            raise ActionPlanError(f"不支持的鼠标按钮：{button!r}")
+        a["button"] = button
+        duration_raw = raw.get("duration")
+        if duration_raw is None:
+            duration_raw = raw.get("duration_ms")
+        a["duration"] = _clamp_int(duration_raw, "duration", 50, 15000, 500)
+        a["hold_ms"] = _clamp_int(raw.get("hold_ms"), "hold_ms", 0, 1000, 80)
+        pts = raw.get("points")
+        if pts is not None:
+            if not isinstance(pts, (list, tuple)):
+                raise ActionPlanError("drag points 必须是 [x,y] 坐标数组")
+            if len(pts) > 400:
+                raise ActionPlanError("drag points 过多：最多 400 个点")
+            if len(pts) < 1:
+                raise ActionPlanError("drag points 至少需要 1 个点")
+            clean_pts: list[list[float]] = []
+            for pi, p in enumerate(pts):
+                if not isinstance(p, (list, tuple)) or len(p) != 2:
+                    raise ActionPlanError(f"drag points[{pi}] 必须是 [x,y] 两个数字")
+                clean_pts.append([_num(p[0], f"points[{pi}].x", 0, 1000),
+                                  _num(p[1], f"points[{pi}].y", 0, 1000)])
+            a["points"] = clean_pts
+            a["x2"] = clean_pts[-1][0]
+            a["y2"] = clean_pts[-1][1]
+        else:
+            x2 = raw.get("x2", raw.get("to_x"))
+            y2 = raw.get("y2", raw.get("to_y"))
+            if x2 is None or y2 is None:
+                raise ActionPlanError("drag 需要终点 x2,y2（兼容 to_x,to_y）或 points 折线路径")
+            a["x2"] = _num(x2, "x2", 0, 1000)
+            a["y2"] = _num(y2, "y2", 0, 1000)
+    elif name == "window_transform":
+        title = raw.get("title")
+        if title is not None:
+            if not isinstance(title, str):
+                raise ActionPlanError("window_transform title 必须是字符串")
+            title = title.strip()
+            if len(title) > 160:
+                raise ActionPlanError("window_transform title 过长（最多 160 字符）")
+            if title:
+                a["title"] = title
+        got = False
+        for k, lo, hi in (("dx", -2000, 2000), ("dy", -2000, 2000),
+                          ("dw", -1200, 1600), ("dh", -1200, 1600),
+                          ("width", 160, 6000), ("height", 160, 6000)):
+            v = raw.get(k)
+            if v is not None:
+                a[k] = int(_num(v, k, lo, hi, integer=True))
+                got = True
+        if not got:
+            raise ActionPlanError("window_transform 至少需要 dx/dy/dw/dh/width/height 之一")
+    elif name in ("click", "move"):
         for k in ("x", "y"):
             if k not in raw:
                 raise ActionPlanError(f"{name} 缺少坐标 {k}")
@@ -198,11 +271,26 @@ def validate_action(raw: Any, cfg: dict[str, Any] | None = None,
         if not isinstance(desc, dict) or not desc.get("window") or not isinstance(desc.get("path"), list):
             raise ActionPlanError(f"{name} 的 target={n} 没有可用的元素描述符")
         a["target"] = n
+        if name == 'press':
+            patterns = {str(p).removesuffix('Pattern') for p in (el.get('patterns') or [])}
+            kind = el.get('controlType')
+            if 'SelectionItem' in patterns and kind in ('TabItem', 'ListItem', 'TreeItem', 'RadioButton'):
+                a['method'] = 'select'
+            elif 'Toggle' in patterns and kind == 'CheckBox':
+                a['method'] = 'toggle'
+            elif kind == 'Edit':
+                a['method'] = 'focus'
+            else:
+                a['method'] = 'invoke'
         a["element"] = copy.deepcopy(desc)
         # #N 动作永远走严格逐层唯一匹配；不信任调用方传的 snapshot 是否带 strict。
         a["element"]["strict"] = True
         a["target_label"] = f"{el.get('controlType') or '元素'}「{str(el.get('name') or '')[:60]}」"
-        if el.get("isPassword") and name == "settext":
+        if name == 'press':
+            from safety_gate import permission_control
+            if permission_control(el.get('name')) or permission_control(el.get('automationId')):
+                a['target_label_risks'] = ['manual_permission']
+        if el.get("isPassword"):
             a["sensitive"] = True
         if name == "settext":
             text = raw.get("text")
@@ -250,6 +338,52 @@ def validate_action(raw: Any, cfg: dict[str, Any] | None = None,
         a["url"] = url
     elif name == "wait":
         a["ms"] = int(_num(raw.get("ms", 500), "ms", 100, 5000, integer=True))
+    elif name == "draw":
+        kind = str(raw.get("kind") or "").strip().lower()
+        kinds = {"flower", "duck", "heart", "star", "smile", "circle", "rect", "arrow", "text", "stroke", "clear"}
+        if kind not in kinds:
+            raise ActionPlanError(f"draw kind 不受支持：{kind!r}")
+        a["kind"] = kind
+        if kind != "clear":
+            a["x"] = _num(raw.get("x", 500), "x", 0, 1000)
+            a["y"] = _num(raw.get("y", 430), "y", 0, 1000)
+            a["size"] = _num(raw.get("size", 240), "size", 24, 1000)
+            try:
+                a["duration_ms"] = int(_num(raw.get("duration_ms", 6000), "duration_ms", 500, 60000, integer=True))
+            except ActionPlanError:
+                a["duration_ms"] = 6000
+            color = str(raw.get("color") or "").strip()
+            if color:
+                if not re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", color):
+                    raise ActionPlanError("draw color 只接受 #RGB 或 #RRGGBB")
+                a["color"] = color
+            try:
+                a["width"] = int(_num(raw.get("width", 4), "width", 1, 20, integer=True))
+            except ActionPlanError:
+                a["width"] = 4
+            if kind == "text":
+                txt = str(raw.get("text") or "").strip()
+                if not txt or len(txt) > 80:
+                    raise ActionPlanError("draw text 需要 1..80 个字符")
+                a["text"] = txt
+            if kind == "stroke":
+                pts = raw.get("points")
+                if not isinstance(pts, list) or len(pts) < 2 or len(pts) > 500:
+                    raise ActionPlanError("draw stroke 需要 2..500 个点")
+                clean_pts: list[list[float]] = []
+                for p in pts:
+                    if not isinstance(p, (list, tuple)) or len(p) != 2 or not _is_num(p[0]) or not _is_num(p[1]):
+                        raise ActionPlanError("draw stroke points 每项必须是 [x,y] 数字")
+                    clean_pts.append([max(0.0, min(1000.0, float(p[0]))), max(0.0, min(1000.0, float(p[1])))])
+                a["points"] = clean_pts
+    elif name == "screenshot":
+        a["mode"] = "full"
+    elif name == "window_close":
+        title = str(raw.get("title") or "").strip()
+        if len(title) > 120:
+            raise ActionPlanError("window_close title 过长")
+        if title:
+            a["title"] = title
     elif name == "ask":
         text = raw.get("text")
         if not isinstance(text, str) or not text.strip():
@@ -299,7 +433,11 @@ def validate_plan(data: Any, cfg: dict[str, Any] | None = None,
         raise ActionPlanError("ask 只能单独出现，不能和其他动作同批")
     if "done" in names and names[-1] != "done":
         raise ActionPlanError("done 只能作为最后一个动作")
-    return say.strip()[:500], actions
+    # A display preview is not the answer. Reject pathological responses
+    # explicitly rather than silently dropping the end of valid text.
+    if len(say) > 65536:
+        raise ActionPlanError('回复超出 65536 字上限，请分段提问；没有执行附带动作。')
+    return say.strip(), actions
 
 
 def parse_plan_text(raw_text: str, cfg: dict[str, Any] | None = None,
@@ -344,6 +482,24 @@ def describe_action(a: dict[str, Any]) -> str:
         return f"鼠标{n}（{btn}）屏幕约 ({a.get('x')}, {a.get('y')}) / 1000"
     if name == "move":
         return f"移动鼠标到屏幕约 ({a.get('x')}, {a.get('y')}) / 1000"
+    if name == "drag":
+        btn = {"left": "左键", "right": "右键", "middle": "中键"}.get(str(a.get("button") or "left"), "左键")
+        pts = a.get("points") if isinstance(a.get("points"), list) else []
+        if pts:
+            return (f"从 ({a.get('x')}, {a.get('y')}) 按住{btn}拖动画一条 "
+                    f"{len(pts)} 点路径（时长 {a.get('duration', 500)} ms）")
+        return (f"从 ({a.get('x')}, {a.get('y')}) 按住{btn}拖到 "
+                f"({a.get('x2')}, {a.get('y2')})（时长 {a.get('duration', 500)} ms）")
+    if name == "window_transform":
+        parts = []
+        if a.get("dx") or a.get("dy"):
+            parts.append(f"移动 ({a.get('dx', 0)}, {a.get('dy', 0)})")
+        if a.get("dw") or a.get("dh"):
+            parts.append(f"缩放 ({a.get('dw', 0)}, {a.get('dh', 0)})")
+        if a.get("width") is not None or a.get("height") is not None:
+            parts.append(f"设为 {a.get('width', '保持')}×{a.get('height', '保持')}")
+        who = f"窗口「{str(a.get('title'))[:40]}」" if a.get("title") else "最近的非自身窗口"
+        return f"调整{who}：" + "，".join(parts)
     if name == "scroll":
         d = {"up": "向上", "down": "向下", "left": "向左", "right": "向右"}.get(a.get("direction"), a.get("direction"))
         at = f"，位置约 ({a.get('x')}, {a.get('y')}) / 1000" if a.get("x") is not None else "（当前鼠标位置）"
@@ -362,10 +518,50 @@ def describe_action(a: dict[str, Any]) -> str:
         return f"快捷键 {a.get('keys')}"
     if name == "open":
         return f"打开白名单程序 {a.get('app')}（{OPEN_APPS.get(a.get('app'), '')}）"
+    if name == 'app_launch':
+        import app_launch
+        label = app_launch._LABELS[a['app']]
+        return ('切换到' if a['activate_only'] else '打开') + label + '并核对窗口（不移动鼠标）'
+    if name == 'browser_tab_close':
+        return '只关闭当前选中的' + ('百度' if a['site']=='baidu' else '浏览器') + '标签页（保留最后一个标签页）'
+    if name == 'browser_review':
+        import browser_reviews
+        return '在当前网页选择“' + browser_reviews.LABELS[a['filter']] + '”，不发送评价'
+    if name == 'browser_scroll_end':
+        return ('滚动当前网页的评论区' if a['scope']=='comments' else '滚动当前网页') + ('到顶部' if a['edge']=='top' else '到底部')
+    if name == 'wechat_session':
+        return '选择微信左侧会话「' + a['name'] + '」，只打开，不发送'
+    if name == 'wechat_entry':
+        return '核对当前微信登录小窗并单击一次“进入微信”。不切换账号，不自动处理手机确认。'
+    if name == 'wechat_window':
+        verb={'maximize':'最大化','restore':'还原','minimize':'最小化'}[a['operation']]
+        return verb + '微信主窗口并核对结果（不触发桌面快捷键）'
+    if name == 'product_batch':
+        return f'仅访问本次预览中的公开详情链接（最多 {a["limit"]} 件），按商品字段和采集状态建立桌面 Excel 表格。'
+    if name == 'page_export':
+        if a['format'] == 'products':
+            return '提取当前网页可见且明确标注的商品名称、价格、规格、型号、品牌、货号，写入桌面新 Excel 表格。缺失字段留空。'
+        if a['format'] == 'notepad_headings':
+            return '提取当前网页可访问的标题，保存到桌面新 TXT 文件并用系统记事本打开，不覆盖原文件'
+        fmt = 'Excel 表格' if a['format']=='xlsx' else 'TXT 文本'
+        return f'将当前网页可访问的可见正文写入桌面新 {fmt}，跳过表单、隐藏内容与其他标签'
     if name == "open_url":
         return f"用默认浏览器打开网站 {a.get('url')}"
     if name == "wait":
         return f"等待 {a.get('ms')} ms"
+    if name == "draw":
+        k = a.get("kind")
+        if k == "clear":
+            return "清除屏幕画笔标注"
+        if k == 'duck':
+            return '在屏幕上临时展示一只小鸭子，不修改页面或画布'
+        if k == "text":
+            return f"在屏幕上写文字「{str(a.get('text') or '')[:40]}」"
+        return f"在屏幕上绘制 {k}（屏幕标注，纯展示）"
+    if name == "screenshot":
+        return "截取当前屏幕并保存在本地截图目录"
+    if name == "window_close":
+        return f"关闭窗口{('「' + str(a.get('title')) + '」') if a.get('title') else '（非 DictaScript 自身）'}"
     if name == "ask":
         return f"向你提问：{a.get('text')}（不执行操作）"
     if name == "done":
@@ -381,6 +577,8 @@ def redact_actions_for_audit(actions: list[dict[str, Any]]) -> list[dict[str, An
     out: list[dict[str, Any]] = []
     for a in actions or []:
         b = copy.deepcopy(a)
+        if b.get('action') == 'wechat_session':
+            b.pop('name',None)
         if b.get("action") in ("type", "settext"):
             t = str(b.get("text") or "")
             b["text_len"] = len(t)
@@ -392,8 +590,31 @@ def redact_actions_for_audit(actions: list[dict[str, Any]]) -> list[dict[str, An
 # ---------------------------------------------------------------------------
 # Screen coordinate mapping + stop/takeover controller
 # ---------------------------------------------------------------------------
+def _ensure_physical_pixels() -> None:
+    """Fix the process DPI mode before the first screen measurement.
+
+    The canvas planner receives a pixel size, publishes normalized coordinates,
+    then execute_actions converts them back. If the first GetSystemMetrics runs
+    before rpa_backend initializes DPI awareness, those two steps use different
+    scales (e.g. 1536 vs 1920 wide), moving an otherwise safe stroke onto the
+    bar. Keep the setup in this converter rather than in a later optional hook.
+    """
+    try:
+        import sys
+        from pathlib import Path
+        if "__compiled__" not in globals() and not getattr(sys, "frozen", False):
+            root = Path(__file__).resolve().parent.parent / "src-python"
+            if root.is_dir() and str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+        from rpa_backend.common import ensure_dpi_aware
+        ensure_dpi_aware()
+    except Exception:
+        pass
+
+
 def screen_size() -> tuple[int, int]:
     """Primary screen size in physical pixels (same coordinate space as SendInput / ImageGrab primary)."""
+    _ensure_physical_pixels()
     try:
         user32 = ctypes.windll.user32
         w, h = int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
@@ -440,7 +661,9 @@ def _vk_for(tok: str) -> int | None:
     tok = tok.lower()
     tbl = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B, "enter": 0x0D, "esc": 0x1B, "tab": 0x09,
            "space": 0x20, "backspace": 0x08, "delete": 0x2E, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
-           "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22}
+           "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+           "volumeup": 0xAF, "volumedown": 0xAE, "volumemute": 0xAD,
+           "playpause": 0xB3, "nexttrack": 0xB0, "prevtrack": 0xB1}
     if tok in tbl:
         return tbl[tok]
     if len(tok) == 1 and (tok.isalnum()):
@@ -666,81 +889,62 @@ def _wait_click_effect(bbox: tuple[int, int, int, int], base, fg0, tol: dict[str
 
 def _exec_click(desktop_ops, res: dict[str, Any], a: dict[str, Any], px: int, py: int,
                 size: tuple[int, int], tol: dict[str, Any], controller: StopController | None) -> None:
-    w, h = size
-    clicks = int(a.get("clicks", 1))
-    want_verify = bool(a.get("verify", tol.get("verify_clicks", False)))
-    res["screen_x"], res["screen_y"] = px, py
-    if not want_verify:
-        r = desktop_ops.click(px, py, button=a.get("button", "left"),
-                              click_type="dblclick" if clicks >= 2 else "click",
-                              click_count=clicks, duration=int(a.get("duration", 0)))
-        res["ok"] = bool((r or {}).get("success", True))
-        res["detail"] = f"clicked ({px},{py}) {a.get('button', 'left')}x{clicks}"
-        return
-    bbox = _verify_bbox(px, py, w, h, int(tol.get("verify_radius_px", 260) or 260))
-    # 参考「稳健点击出现版」：每次点击后等待验收信号；失败则重试，最多 N 次（默认 5）。
-    if not _wait_region_stable(bbox, tol, controller):
-        res["ok"] = False
-        res["detail"] = "点击前等待界面稳定时被用户停止"
-        res["_cancelled"] = True
-        return
-    fg0 = _foreground_sig()
-    try:
-        base = _grab_gray_region(bbox)
-    except Exception:
-        base = None
-    max_attempts = max(1, min(10, int(tol.get("click_max_attempts", 5) or 5)))
-    attempts = 0
-    verified = False
-    effect: dict[str, Any] = {}
-    last_ok = False
-    for attempt in range(1, max_attempts + 1):
-        if controller and controller.should_stop():
-            res["ok"] = False
-            res["detail"] = "点击重试前被用户停止"
-            res["_cancelled"] = True
-            res["attempts"] = attempts
+    """One approved gesture. Never send another click to test the first one."""
+    clicks = int(a.get('clicks', 1))
+    verify = bool(a.get('verify', tol.get('verify_clicks', False)))
+    res.update(screen_x=px, screen_y=py, attempts=0, ok=False)
+    bbox = _verify_bbox(px, py, *size, int(tol.get('verify_radius_px') or 150))
+    if verify:
+        if not _wait_region_stable(bbox, tol, controller):
+            res.update(_cancelled=True, detail='已停止，未点击')
             return
-        r = desktop_ops.click(px, py, button=a.get("button", "left"),
-                              click_type="dblclick" if clicks >= 2 else "click",
-                              click_count=clicks, duration=int(a.get("duration", 0)))
-        attempts = attempt
-        last_ok = bool((r or {}).get("success", True))
-        if not last_ok:
-            break
+        fg0 = _foreground_sig()
+        try:
+            base = _grab_gray_region(bbox)
+        except Exception:
+            res.update(_verify_failed=True, verified=False, detail='无法取得操作前画面，未点击。')
+            return
         if base is None:
-            verified = True
-            effect = {"changed": True, "by": "no_baseline", "ratio": 0.0}
-            break
-        effect = _wait_click_effect(bbox, base, fg0, tol, controller)
-        if effect.get("stopped"):
-            res["ok"] = False
-            res["_cancelled"] = True
-            res["detail"] = "点击后等待界面响应时被用户停止"
-            res["attempts"] = attempts
+            res.update(_verify_failed=True, verified=False, detail='缺少操作前画面，未点击。')
             return
-        if effect.get("changed"):
-            verified = True
-            break
-        # 未变化：短暂间隔后重试（与影刀 For 1..5 → 点击 → 等目标出现≤5s → 成功则退出同构）
-        if attempt < max_attempts and not _sleep_stop(120, controller):
-            res["ok"] = False
-            res["_cancelled"] = True
-            res["detail"] = "点击重试间隔被用户停止"
-            res["attempts"] = attempts
+    if controller and controller.should_stop():
+        res.update(_cancelled=True, detail='已停止，未点击')
+        return
+    res['attempts'] = 1
+    # One DOWN/UP pair at a time. In particular, never use an uninterruptible
+    # multi-second animated cursor move or replay a failed double click.
+    for index in range(clicks):
+        if controller and controller.should_stop():
+            res.update(_cancelled=True, detail='已停止剩余点击')
             return
-    res["attempts"] = attempts
-    res["verified"] = verified
-    res["verify_effect"] = effect
-    if verified:
-        res["ok"] = True
-        how = effect.get("by", "changed")
-        res["detail"] = f"clicked ({px},{py}) {a.get('button', 'left')}x{clicks}; verified via {how} in {attempts} attempt(s)"
+        pinned = getattr(controller,'physical_points',{}).get(res.get('index')) if getattr(controller,'direct_mode',False) is True else None
+        if pinned is not None:
+            import physical_target
+            if (px,py)!=pinned.point or not physical_target.click_once(desktop_ops,controller,px,py,pinned.check,a.get('button','left')):
+                res.update(detail='点击前目标已变化、被遮挡或鼠标已被接管，不会重试。',error_code='E_POINTER_TARGET')
+                if controller.should_stop():
+                    res['_cancelled']=True
+                return
+            r={'success':True}
+        else:
+            r = desktop_ops.click(px, py, button=a.get('button','left'), click_type='click', click_count=1, duration=0)
+        if not (r or {}).get('success'):
+            res.update(detail='系统未确认点击，不会重试。')
+            return
+        if index+1 < clicks and not _sleep_stop(45, controller):
+            res.update(_cancelled=True, detail='已停止剩余点击')
+            return
+    if not verify:
+        res.update(ok=True, detail='已发出点击，结果未核实。')
+        return
+    effect = _wait_click_effect(bbox, base, fg0, tol, controller)
+    res.update(verify_effect=effect, verified=False)
+    if effect.get('stopped'):
+        res.update(_cancelled=True, detail='已停止等待点击结果')
+    elif effect.get('changed'):
+        res.update(ok=True, detail='点击后画面有变化，目标结果未核实。')
     else:
-        res["ok"] = False
-        res["_verify_failed"] = True
-        timeout_s = float(tol.get("click_verify_timeout_ms", 1500) or 0) / 1000.0
-        res["detail"] = f"clicked ({px},{py}) {a.get('button', 'left')}x{clicks}，但目标附近画面/前台窗口在 {timeout_s:.1f}s 内未变化（已尝试 {attempts} 次；未继续后续动作）"
+        res.update(_verify_failed=True, detail='点击后画面未变化。已停止后续动作，不会重复点击。')
 
 
 def _window_for_app(windows_mod, app: str) -> dict[str, Any] | None:
@@ -770,23 +974,114 @@ def _wait_window_for_app(windows_mod, app: str, tol: dict[str, Any], controller:
         time.sleep(poll_ms / 1000.0)
 
 
+def _drag_stop_reason(r: dict[str, Any], res: dict[str, Any], controller: StopController | None) -> str:
+    """A missing release receipt is unsafe even on emergency stop or claimed success."""
+    res["released"] = r.get("released") is True
+    down_sent = r.get("down_sent")
+    if isinstance(down_sent, bool):
+        res["down_sent"] = down_sent
+    if r.get("error"):
+        res["backend_error"] = str(r["error"])[:160]
+    if not res["released"] and down_sent is not False:
+        res["detail"] = "无法确认鼠标按键已释放，已停止后续动作。请先不要移动鼠标，手动检查并松开按键后再继续。"
+        return "mouse_release_failed"
+    if r.get("stopped") and res["released"] and not r.get("error"):
+        res["detail"] = "拖拽已急停（未按下鼠标键）" if down_sent is False else "拖拽已急停，鼠标按键已释放。"
+        return (controller.reason if controller else "stopped") or "stopped"
+    if down_sent is False:
+        res["detail"] = ("拖拽未开始：" + res["backend_error"] if "Obstructed" in res.get("backend_error", "")
+                         else "鼠标按下失败，拖拽未开始，已停止后续动作。请检查目标窗口和输入权限。")
+        return "mouse_down_failed"
+    if r.get("success") is not True or r.get("error") or r.get("stopped"):
+        res["detail"] = "拖拽过程中发生异常，鼠标按键已释放。已停止后续动作，请先核对拖拽结果。"
+        return "drag_failed"
+    res["ok"] = True
+    res["detail"] = describe_action(res["action"])
+    return ""
+
+
+def _semantic_action(uia, action, controller):
+    """Strict UIA only. The shared backend's auto click/value methods may
+    move the physical pointer on failure, including on a read-only field.
+    Resolve again on its STA worker and never invoke a late queued action.
+    """
+    deadline = time.monotonic() + 5
+
+    def ready():
+        if time.monotonic() >= deadline or (controller and controller.should_stop()):
+            raise RuntimeError('控件操作已取消或超时')
+
+    def apply():
+        ready()
+        element = action['element']
+        ctrl = uia._resolve_control(element)
+        if not ctrl.IsEnabled or ctrl.IsOffscreen:
+            raise RuntimeError('控件当前不可操作')
+        if action['action'] == 'settext':
+            pattern = uia._pattern(ctrl, 'ValuePattern')
+            if pattern is None or pattern.IsReadOnly:
+                raise RuntimeError('控件不支持直接写入')
+            password = ctrl.IsPassword
+            if password and not action.get('sensitive'):
+                raise RuntimeError('控件已变成密码输入框')
+            ready()
+            pattern.SetValue(action['text'])
+            if password:
+                return {'ok':True, 'method':'value', 'verified':False, 'detail':'已写入密码框，不回读密码。'}
+            value = uia._read_value(ctrl)
+            ok = value is not None and value.rstrip('\r') == action['text'].rstrip('\r\n')
+            return {'ok':ok, 'verified':ok, 'method':'value', 'readback_len':len(value) if value is not None else None,
+                    'detail':'已核对输入内容。' if ok else '无法核实输入内容，已停止后续操作。'}
+        method = action.get('method','invoke')
+        if method == 'focus':
+            ready()
+            ctrl.SetFocus()
+            if not ctrl.HasKeyboardFocus:
+                raise RuntimeError('未能确认输入焦点')
+            return {'ok':True, 'method':'focus', 'verified':True, 'detail':'输入框已获得焦点。'}
+        pattern_name, operation = {'invoke':('InvokePattern','Invoke'), 'select':('SelectionItemPattern','Select'),
+                                   'toggle':('TogglePattern','Toggle')}[method]
+        pattern = uia._pattern(ctrl, pattern_name)
+        if pattern is None:
+            raise RuntimeError('控件不支持直接操作')
+        before = pattern.ToggleState if method == 'toggle' else None
+        ready()
+        getattr(pattern, operation)()
+        if method == 'select' and not pattern.IsSelected:
+            raise RuntimeError('未能确认选择结果')
+        if method == 'toggle' and pattern.ToggleState == before:
+            raise RuntimeError('未能确认开关状态改变')
+        return {'ok':True, 'method':method, 'verified':method != 'invoke',
+                'detail':{'invoke':'已调用控件，未移动鼠标。','select':'已核对选中状态。','toggle':'已核对开关状态。'}[method]}
+
+    try:
+        return uia._run_in_uia_thread(apply, timeout=5.)
+    except Exception:
+        return {'ok':False, 'verified':False, 'detail':'控件操作未能确认，已停止；不会改用鼠标或重复提交。',
+                'error_code':'E_UIA_UNCONFIRMED'}
+
+
 def execute_actions(actions: list[dict[str, Any]], controller: StopController | None = None,
                     on_action: Callable[[int, dict[str, Any], dict[str, Any]], None] | None = None,
                     tolerance: dict[str, Any] | None = None,
                     on_before_action: Callable[[int, dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Execute validated actions sequentially; stops between/within actions. Returns execution summary.
 
-    `tolerance` enables bounded reliability: pre-click stable wait + click verify with up to
-    `click_max_attempts` retries (target-region pixel change OR foreground-window change),
-    and bounded window-appearance wait after `open`. All loops are finite and stop-aware.
+    Wait for stability, issue at most one requested gesture and observe the
+    effect. A UI change is not proof of the requested business outcome.
     """
-    desktop_ops, procops, windows = _backend()
+    # Verified window adapters use their own Win32 calls and never need the
+    # desktop input module. Avoid loading it on a cold launch or greeting.
+    local_window = len(actions)==1 and actions[0].get('action') in ('wechat_session','wechat_window','wechat_entry','app_launch',
+                                                                   'browser_tab_close','browser_scroll_end','browser_review','product_batch')
+    desktop_ops, procops, windows = (None,None,None) if local_window else _backend()
     tol = tolerance or {}
     w, h = screen_size()
     results: list[dict[str, Any]] = []
     cancelled = False
     stop_reason = ""
     verify_failed = False
+    failure = {}
     for i, a in enumerate(actions):
         if controller and controller.should_stop():
             cancelled = True
@@ -801,7 +1096,128 @@ def execute_actions(actions: list[dict[str, Any]], controller: StopController | 
         res: dict[str, Any] = {"index": i, "action": a, "ok": False, "detail": ""}
         try:
             name = a["action"]
-            if name == "click":
+            if getattr(controller,'independent',False) is True and name in ('move','click','drag','scroll'):
+                res['independent'] = True
+                pointer = controller.pointer
+                if pointer is None:
+                    raise RuntimeError('独立指针没有就绪，不会调用真实鼠标。')
+                receipt = pointer.perform(a,controller.pointer_size,controller.bindings.get(i),controller.should_stop)
+                res.update(receipt)
+                if receipt.get('cancelled'):
+                    cancelled,stop_reason = True,receipt.get('stop_reason') or controller.reason or 'stopped'
+                    if receipt.get('error_code'):
+                        failure = {'error_code':receipt['error_code'],'error':receipt['detail']}
+                elif res.get('ok') and not res.get('verified') and any(
+                        later['action'] not in ('wait','done') for later in actions[i+1:]):
+                    failure = {'error_code':'E_POINTER_UNVERIFIED',
+                               'error':'后台操作已派发，但未确认效果。已停止后续动作，不会重复发送。'}
+                    verify_failed = True
+            elif name in ('browser_tab_close','browser_scroll_end','browser_review'):
+                import browser_tab
+                import browser_scroll
+                import browser_reviews
+                if not local_window or controller is None:
+                    raise RuntimeError('只接受一次明确的浏览器指令。')
+                if name == 'browser_tab_close':
+                    token = getattr(controller,'tab_target',None)
+                    controller.tab_target = None
+                    stop = lambda: controller.should_stop() or not browser_tab.enabled(controller.agent.cfg)
+                    if not token or stop():
+                        raise RuntimeError('未核对当前标签页或安全设置已变化，未关闭。')
+                    receipt = browser_tab.run(a,stop,target=token)
+                else:
+                    if a != getattr(controller,'browser_request',None):
+                        raise RuntimeError('未核对当前网页请求。')
+                    controller.browser_request = None
+                    adapter, parent = (browser_reviews, 'press') if name == 'browser_review' else (browser_scroll, 'scroll')
+                    def stop():
+                        safety = controller.agent.cfg.get('safety') or {}
+                        return (controller.should_stop() or parent not in safety.get('allowed_actions',[parent])
+                                or safety.get('allow_' + name, True) is not True)
+                    if stop():
+                        raise RuntimeError('网页操作已停止或被禁用。')
+                    receipt = adapter.run(a,stop)
+                res.update(receipt)
+                if res.get('ok') and res.get('verified') is not True:
+                    res.update(ok=False, error_code='E_BROWSER_UNVERIFIED',detail='浏览器没有可核实的回执，未重复操作。')
+                if res.get('cancelled'):
+                    cancelled,stop_reason=True,controller.reason or 'stopped'
+            elif name == 'wechat_entry':
+                import physical_target
+                import wechat_entry
+                if (a != {'action':'wechat_entry'} or not local_window or not getattr(controller,'wechat_target',None)
+                        or getattr(controller, 'direct_mode', False) is not True or controller.pointer_guard is None
+                        or getattr(controller, 'entry_from_user', False) is not True
+                        or not wechat_entry.enabled(controller.agent.cfg)):
+                    res.update(verified=False,error_code='E_WECHAT_ENTRY_DISABLED',detail='未能核对本次指令、窗口或鼠标设置，未点击。')
+                else:
+                    controller.entry_from_user = False
+                    stop = lambda: controller.should_stop() or not wechat_entry.enabled(controller.agent.cfg)
+                    res.update(wechat_entry.run(controller.wechat_target, stop, physical_target.wechat_click(controller)))
+                    if res.get('ok') and res.get('verified') is not True:
+                        res.update(ok=False, error_code='E_WECHAT_ENTRY_UNVERIFIED', detail='没有取得微信主界面回执，未重试。')
+            elif name in ('wechat_session','wechat_window'):
+                import wechat_session
+                import wechat_window
+                target = getattr(controller,'wechat_target',None)
+                if target is None or len(actions)!=1:
+                    res.update(ok=False,verified=False,error_code='E_WECHAT_FOREGROUND',
+                               detail=getattr(controller,'wechat_reason','') or '请将微信主窗口置于前台再试。')
+                else:
+                    if name=='wechat_window':
+                        receipt=wechat_window.run(a,target,controller.should_stop)
+                    else:
+                        opts={'allow_visual':controller.wechat_visual}
+                        if getattr(controller,'direct_mode',False) is True:
+                            import physical_target
+                            if controller.pointer_guard is None or controller.should_stop():
+                                raise RuntimeError('鼠标接管保护未就绪或已停止，未点击。')
+                            opts['physical_click']=physical_target.wechat_click(controller)
+                        receipt=wechat_session.run(a['name'],target,controller.should_stop,**opts)
+                    res.update(receipt)
+                    if receipt.get('cancelled'):
+                        cancelled,stop_reason=True,controller.reason or 'stopped'
+                    if res.get('ok') and res.get('verified') is not True:
+                        res.update(ok=False,error_code='E_WECHAT_UNVERIFIED',detail='未能核对微信操作结果，未重复执行。')
+            elif name == 'product_batch':
+                import product_batch
+                ticket = getattr(controller,'product_ticket',None)
+                if not ticket or not local_window:
+                    raise RuntimeError('没有本次核对过的商品列表。')
+                controller.product_ticket = None
+                def stopped():
+                    return controller.should_stop() or not product_batch.enabled(controller.agent.cfg)
+                receipt = product_batch.run(a,ticket,stopped,lambda text: controller.agent._status(text,'executing'))
+                res.update(receipt)
+                if receipt.get('cancelled'):
+                    cancelled,stop_reason=True,controller.reason or 'stopped'
+                if res.get('ok') and not (res.get('verified') and res.get('file_verified')):
+                    res.update(ok=False, detail='未能核实商品表格，已停止。')
+            elif name in ('app_launch','page_export'):
+                stop = controller.should_stop if controller else lambda: False
+                if name == 'app_launch':
+                    import app_launch
+                    receipt = app_launch.run(a, stop)
+                else:
+                    import page_export
+                    token = getattr(controller, 'page_target', None)
+                    if token is None:
+                        raise RuntimeError('未锁定网页，取消导出。')
+                    controller.page_target = None
+                    if a.get('format') == 'notepad_headings':
+                        stop = lambda: controller.should_stop() or not page_export.headings_enabled(controller.agent.cfg)
+                    else:
+                        def stop():
+                            safety = controller.agent.cfg.get('safety') or {}
+                            return (controller.should_stop() or safety.get('allow_page_export',True) is not True
+                                    or 'screenshot' not in safety.get('allowed_actions',['screenshot']))
+                    if stop():
+                        raise RuntimeError('网页导出或记事本权限已撤销，未写文件。')
+                    receipt = page_export.run(a, stop, target=token)
+                res.update(receipt)
+                if res.get('ok') and not res.get('verified'):
+                    res.update(ok=False, detail='缺少有效的目标回执，请核对。')
+            elif name == "click":
                 px, py = norm_to_px(a["x"], a["y"], (w, h))
                 _exec_click(desktop_ops, res, a, px, py, (w, h), tol, controller)
                 if res.pop("_cancelled", False):
@@ -811,40 +1227,97 @@ def execute_actions(actions: list[dict[str, Any]], controller: StopController | 
                     verify_failed = True
             elif name == "move":
                 px, py = norm_to_px(a["x"], a["y"], (w, h))
-                r = desktop_ops.click(px, py, button="none", click_type="move", duration=int(a.get("duration", 0)))
+                r = desktop_ops.click(px, py, button="none", click_type="move", duration=0)
                 res["ok"] = bool((r or {}).get("success", True))
                 res["screen_x"], res["screen_y"] = px, py
                 res["detail"] = f"moved ({px},{py})"
+            elif name == "drag":
+                sx, sy = norm_to_px(a["x"], a["y"], (w, h))
+                points_arg = None
+                if isinstance(a.get("points"), list) and a["points"]:
+                    points_arg = [list(norm_to_px(p[0], p[1], (w, h))) for p in a["points"]]
+                    ex, ey = points_arg[-1]
+                else:
+                    ex, ey = norm_to_px(a["x2"], a["y2"], (w, h))
+                guard = {}
+                if a.get("_canvas_hwnd") or a.get("_check_voice_bar"):
+                    import canvas_target
+                    guard["before_press"] = lambda x, y: canvas_target.check_before_press(a, x, y, points_arg or [(ex, ey)])
+                restored, restore_error = True, ""
+                try:
+                    try:
+                        r = desktop_ops.drag(
+                            sx, sy, ex, ey, button=a.get("button", "left"),
+                            duration_ms=int(a.get("duration", 500)), hold_ms=int(a.get("hold_ms", 80)),
+                            points=points_arg,
+                            should_stop=(lambda: controller.should_stop()) if controller else None,
+                            **guard,
+                        )
+                    except Exception as exc:  # No receipt: the button may still be held.
+                        r = {"error": f"{type(exc).__name__}: {exc}"}
+                finally:
+                    # Covers success, exception and emergency stop after DOWN. The
+                    # native drag releases the mouse first; then park/restoration ends.
+                    if a.get("_bar_shift"):
+                        try:
+                            import canvas_target
+                            restored, restore_error = canvas_target.restore_bar(a)
+                        except Exception as exc:  # noqa: BLE001
+                            restored = False
+                            restore_error = f"语音浮窗恢复检查异常：{type(exc).__name__}: {str(exc)[:140]}"
+                r = r if isinstance(r, dict) else {}
+                stop_reason = _drag_stop_reason(r, res, controller)
+                cancelled = bool(stop_reason)
+                if stop_reason in ("mouse_release_failed", "mouse_down_failed", "drag_failed"):
+                    failure = {"error_code": "E_" + stop_reason.upper(), "error": res["detail"]}
+                if not restored:
+                    msg = restore_error or "语音浮窗未确认恢复原位，请手动检查浮窗位置。"
+                    res["detail"] = ((res.get("detail") + "；") if res.get("detail") else "") + msg
+                    res["ok"] = False
+                    if failure:
+                        failure["error"] = msg if not failure.get("error") else failure["error"] + "；" + msg
+                    else:
+                        failure = {"error_code": "E_BAR_RESTORE_FAILED", "error": msg}
+                    stop_reason = "bar_restore_failed"
+                    cancelled = True
+                res["screen_x"], res["screen_y"] = sx, sy
+                to = r.get("to") if isinstance(r.get("to"), list) and len(r.get("to")) == 2 else [ex, ey]
+                res["to_screen_x"], res["to_screen_y"] = int(to[0]), int(to[1])
+                res["moved_steps"] = int(r.get("moved_steps") or 0)
+            elif name == "window_transform":
+                r = desktop_ops.window_transform(
+                    title=a.get("title", ""), dx=int(a.get("dx", 0)), dy=int(a.get("dy", 0)),
+                    dw=int(a.get("dw", 0)), dh=int(a.get("dh", 0)),
+                    width=a.get("width"), height=a.get("height"),
+                )
+                r = r if isinstance(r, dict) else {}
+                res["ok"] = bool(r.get("success", r.get("ok")))
+                res["detail"] = str((r.get('detail') if res['ok'] else r.get('error')) or '未能确认窗口位置或大小，请检查窗口状态。')[:300]
+                if not res['ok']:
+                    res['error_code'] = 'E_WINDOW_TRANSFORM'
+                for k in ("hwnd", "title", "before", "after", "target_title"):
+                    if k in r:
+                        res[k] = r[k]
             elif name == "scroll":
                 if a.get("x") is not None:
                     px, py = norm_to_px(a["x"], a["y"], (w, h))
                 else:
                     px, py = 0, 0
-                r = desktop_ops.scroll(px, py, direction=a.get("direction", "down"), amount=int(a.get("amount", 3)))
+                if a.get('x') is not None:
+                    desktop_ops.mouse_move_to(px, py)
+                    if controller and controller.should_stop():
+                        cancelled, stop_reason = True, controller.reason or 'stopped'
+                        break
+                r = desktop_ops.scroll(0, 0, direction=a.get("direction", "down"), amount=int(a.get("amount", 3)))
                 res["ok"] = bool((r or {}).get("success", True))
                 res["detail"] = f"scroll {a.get('direction')} x{a.get('amount')}"
             elif name == "type":
                 r = desktop_ops.keys(a["text"])
                 res["ok"] = bool((r or {}).get("success", True))
                 res["detail"] = f"typed {len(a['text'])} chars"
-            elif name == "press":
+            elif name in ('press','settext'):
                 from rpa_backend import uia as _uia
-                rr = _uia.click(a.get("element"), mode="auto", activate=True)
-                res["ok"] = bool((rr or {}).get("ok"))
-                res["method"] = (rr or {}).get("method", "")
-                res["detail"] = f"UIA press #{a.get('target')} {a.get('target_label') or ''} via {res['method']}".strip()
-            elif name == "settext":
-                from rpa_backend import uia as _uia
-                rr = _uia.set_value(a.get("element"), a["text"], mode="auto", clear=True, activate=True)
-                res["ok"] = bool((rr or {}).get("ok"))
-                res["method"] = (rr or {}).get("method", "")
-                rb = (rr or {}).get("readback")
-                res["readback_len"] = None if rb is None else len(str(rb))
-                if not res["ok"]:
-                    res["detail"] = "UIA 写入后回读不一致或写入未生效"
-                else:
-                    res["detail"] = f"UIA settext #{a.get('target')} ({len(a['text'])} chars) via {res['method']}"
-                # 不把 readback 原文放进结果对象（会随结果写审计/返回给前端）。
+                res.update(_semantic_action(_uia, a, controller))
             elif name in ("key", "hotkey"):
                 r = desktop_ops.hotkey(a["keys"])
                 res["ok"] = bool((r or {}).get("success", True))
@@ -885,6 +1358,93 @@ def execute_actions(actions: list[dict[str, Any]], controller: StopController | 
                 if not ok:
                     cancelled = True
                     stop_reason = (controller.reason if controller else "stopped") or "stopped"
+            elif name == "draw":
+                kind = str(a.get("kind") or "")
+                if kind == "clear":
+                    try:
+                        import screen_overlay
+                        screen_overlay.clear_draw()
+                        res.update(ok=True,detail='已请求清除屏幕标注。')
+                    except Exception:
+                        res.update(ok=False,detail='屏幕标注暂不可用，未能清除。')
+                else:
+                    try:
+                        import screen_overlay
+                        spec = {k: v for k, v in a.items() if k not in ("action",)}
+                        ok = bool(screen_overlay.draw(spec))
+                        res["ok"] = ok
+                        res["detail"] = f"draw {kind} on screen overlay" if ok else "screen overlay unavailable"
+                    except Exception as exc:  # noqa: BLE001
+                        res["ok"] = False
+                        res["detail"] = f"draw error: {type(exc).__name__}: {str(exc)[:120]}"
+            elif name == "screenshot":
+                try:
+                    from PIL import ImageGrab
+                    from pathlib import Path
+                    import datetime as _dt
+                    import os as _os
+                    root = Path(_os.environ.get("DESKTOP_AGENT_DATA")
+                                or Path(__file__).resolve().parent.parent / "rpa-agent-data")
+                    out_dir = root / "screenshots"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    out_path = out_dir / ("screenshot_" + _dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".png")
+                    img = ImageGrab.grab()
+                    img.save(str(out_path))
+                    res["ok"] = True
+                    res["saved_path"] = str(out_path)
+                    res["detail"] = f"screenshot saved ({out_path.name})"
+                except Exception as exc:  # noqa: BLE001
+                    res["ok"] = False
+                    res["detail"] = f"截图失败：{type(exc).__name__}: {str(exc)[:120]}"
+            elif name == 'window_close' and a.get('title') == '微信':
+                import wechat_session
+                pinned = getattr(controller, 'wechat_target', None)
+                if not pinned or len(actions) != 1:
+                    raise RuntimeError('没有核验原微信窗口，未操作。')
+                controller.wechat_target = None
+                safety = controller.agent.cfg.get('safety') or {}
+                if ('window_close' not in safety.get('allowed_actions',['window_close'])
+                        or not wechat_session._valid(pinned) or controller.should_stop()):
+                    raise RuntimeError('微信窗口、焦点或权限已改变，没有关闭。')
+                receipt = windows.close_window(pinned.hwnd, wait_ms=350)
+                closed = bool((receipt or {}).get('closed'))
+                res.update(ok=closed, closed=closed, verified=closed,
+                           detail='微信主窗口已关闭。' if closed else '已请求关闭微信窗口，未核实是否已收起，不会重试。')
+            elif name == "window_close":
+                try:
+                    import os as _os
+                    own_pid = int(_os.getpid())
+                    want = str(a.get("title") or "").strip().lower()
+                    wins = [w for w in windows.list_windows(title_only=True)
+                            if int(w.get("pid") or 0) != own_pid and int(w.get("hwnd") or 0) > 0]
+                    if want:
+                        hits = [w for w in wins if want in str(w.get("title") or "").lower()
+                                or want in str(w.get("processName") or "").lower()]
+                    else:
+                        hits = wins
+                    if want and len(hits) > 1:
+                        act = [w for w in hits if w.get("active")]
+                        if len(act) == 1:
+                            hits = act
+                    if not hits:
+                        raise RuntimeError("没有找到匹配的非自身窗口")
+                    if len(hits) > 1 and want:
+                        raise RuntimeError(f"找到 {len(hits)} 个匹配窗口，请说完整标题")
+                    target = hits[0]
+                    hwnd = int(target.get("hwnd") or 0)
+                    pid = int(target.get("pid") or 0)
+                    if not hwnd or pid == own_pid:
+                        raise RuntimeError("拒绝关闭 DictaScript 自身窗口")
+                    out = windows.close_window(hwnd, wait_ms=350)
+                    res["ok"] = True
+                    res["detail"] = f"sent WM_CLOSE to 「{str(target.get('title') or '')[:50]}」"
+                    res["closed"] = bool((out or {}).get("closed", False))
+                    if not res['closed']:
+                        res.update(ok=False, detail='已请求关闭，但窗口仍在，请检查是否等待保存。')
+                    res["target_title"] = str(target.get("title") or "")[:80]
+                except Exception as exc:  # noqa: BLE001
+                    res["ok"] = False
+                    res["detail"] = f"window_close failed: {type(exc).__name__}: {str(exc)[:120]}"
             elif name == "ask":
                 res["ok"] = True
                 res["detail"] = f"asked: {a.get('text', '')[:120]}"
@@ -906,9 +1466,17 @@ def execute_actions(actions: list[dict[str, Any]], controller: StopController | 
                 pass
         if cancelled:
             break
-        if verify_failed:
+        if controller and controller.should_stop():
+            cancelled, stop_reason = True, controller.reason or 'stopped'
             break
+        if verify_failed or not res['ok']:
+            failure = failure or {'error_code': res.get('error_code') or 'E_ACTION_UNCONFIRMED',
+                       'error': res.get('detail') or '操作未能确认，已停止后续步骤。'}
+            break
+    unverified = any(r.get('ok') and (r.get('display_verified') is False or (not r.get('verified') and
+                     r['action']['action'] in ('click','drag','move','press','settext','type','key','hotkey','open_url','scroll')))
+                     for r in results)
     return {"results": results, "cancelled": cancelled, "stop_reason": stop_reason,
-            "verify_failed": verify_failed,
+            "verify_failed": verify_failed, 'unverified': unverified, **failure,
             "executed": sum(1 for r in results if r.get("ok")), "attempted": len(results),
             "screen": [w, h]}

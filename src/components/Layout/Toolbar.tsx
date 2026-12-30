@@ -25,6 +25,7 @@ import {
   CloseOutlined,
   EditOutlined,
   RobotOutlined,
+  AudioOutlined,
 } from '@ant-design/icons';
 import { useWorkflowStore } from '../../store/workflow-store';
 import { useUIStore } from '../../store/ui-store';
@@ -36,6 +37,9 @@ import PythonEnvModal from '../Python/PythonEnvModal';
 import AiAssistantModal from '../AI/AiAssistantModal';
 import { generateWorkflowFromDesktopSteps } from '../../engines/desktop-recorder';
 import { getNextApi, isTauriRuntime } from '../../utils/runtime';
+import { createVoiceAssistantLauncher } from '../../utils/voice-assistant';
+
+const requestVoiceAssistant = createVoiceAssistantLauncher();
 
 /**
  * 顶部工具栏（同时是无边框窗口的标题栏）。
@@ -97,9 +101,24 @@ const Toolbar: React.FC = () => {
   const [schedulerOpen, setSchedulerOpen] = useState(false);
   const [pythonOpen, setPythonOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [voiceLaunching, setVoiceLaunching] = useState(false);
   const tauri = isTauriRuntime();
   // 窗口按钮只有桌面版有意义；浏览器里预览时藏起来
   const isDesktop = !!(window as any).electronAPI;
+
+  const launchVoiceAssistant = useCallback(async () => {
+    const request = requestVoiceAssistant();
+    if (!request) return;
+    setVoiceLaunching(true);
+    try {
+      await request;
+      message.info('已请求打开语音助手。浮窗出现后可点击麦克风或按默认快捷键 Ctrl+Alt+V 开关录音，双击 Esc 急停。', 6);
+    } catch (err: any) {
+      message.error(`启动语音助手失败：${err?.message || err || '请重启桌面版后重试。'}`, 8);
+    } finally {
+      setVoiceLaunching(false);
+    }
+  }, []);
 
   const commitWorkflowName = useCallback(() => {
     const next = nameDraft.trim();
@@ -617,7 +636,7 @@ const Toolbar: React.FC = () => {
       </div>
 
       {/* 流程名 */}
-      <div className="titlebar-no-drag">
+      <div className="titlebar-no-drag tb-flow">
         {editing ? (
           <Input
             size="small"
@@ -626,7 +645,7 @@ const Toolbar: React.FC = () => {
             onBlur={commitWorkflowName}
             onPressEnter={commitWorkflowName}
             autoFocus
-            style={{ width: 220 }}
+            style={{ width: 220, maxWidth: '100%' }}
           />
         ) : (
           <Tooltip title="点击重命名流程" mouseEnterDelay={0.6}>
@@ -808,6 +827,20 @@ const Toolbar: React.FC = () => {
             </Button>
           </Tooltip>
         )}
+        {tauri && (
+          <Tooltip title="语音助手：打开浮窗，用语音操作屏幕或录制脚本。不会自动录音。">
+            <Button
+              size="small"
+              icon={<AudioOutlined />}
+              aria-label="语音助手"
+              loading={voiceLaunching}
+              onClick={launchVoiceAssistant}
+              style={{ background: 'var(--accent-soft)', borderColor: 'color-mix(in srgb, var(--accent) 45%, transparent)', color: 'var(--accent-text)', fontWeight: 500 }}
+            >
+              <span className="tb-label-optional">语音助手</span>
+            </Button>
+          </Tooltip>
+        )}
       </div>
 
       {/* 主题 */}
@@ -839,7 +872,8 @@ const Toolbar: React.FC = () => {
 
       <SchedulerModal open={schedulerOpen} onClose={() => setSchedulerOpen(false)} />
       <PythonEnvModal open={pythonOpen} onClose={() => setPythonOpen(false)} />
-      <AiAssistantModal open={aiOpen} onClose={() => setAiOpen(false)} />
+      <AiAssistantModal open={aiOpen} onClose={() => setAiOpen(false)}
+        launchVoiceAssistant={launchVoiceAssistant} voiceLaunching={voiceLaunching} />
       <Modal
         open={exportOpen}
         title="导出为可运行 EXE"
@@ -865,7 +899,7 @@ const Toolbar: React.FC = () => {
 
       {/* 窗口控制（仅桌面版） */}
       {isDesktop && (
-        <div className="flex items-center titlebar-no-drag">
+        <div className="flex items-center titlebar-no-drag tb-window-controls">
           <button className="win-btn" onClick={() => (window as any).electronAPI?.minimize()} title="最小化" aria-label="最小化"><MinusOutlined /></button>
           <button className="win-btn" onClick={() => (window as any).electronAPI?.maximize()} title="最大化" aria-label="最大化"><BorderOutlined /></button>
           <button className="win-btn win-btn--danger" onClick={() => (window as any).electronAPI?.close()} title="关闭" aria-label="关闭"><CloseOutlined /></button>

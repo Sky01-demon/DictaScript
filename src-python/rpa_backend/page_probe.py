@@ -12,12 +12,49 @@
 from __future__ import annotations
 
 import glob
+import ipaddress
 import os
 import re
+import socket
 from typing import Any
 from urllib.parse import urlparse
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'，。；、）)】]+", re.I)
+
+
+def _public_target(url: str) -> tuple[bool, str]:
+    """Only allow public HTTP(S) targets for model-triggered page probes.
+
+    Blocks loopback, RFC1918, link-local, CGNAT and other non-global addresses
+    (both literal IPs and DNS answers) so a prompt cannot make the backend read
+    local admin panels or cloud metadata and send the snapshot to a model.
+    """
+    try:
+        p = urlparse(str(url or "").strip())
+        if p.scheme not in ("http", "https") or not p.hostname:
+            return False, "仅支持 http/https 公网网址"
+        if p.username or p.password:
+            return False, "网址不允许包含用户名或密码"
+        host = p.hostname.rstrip(".").lower()
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".home.arpa")):
+            return False, "不允许访问本机或内网主机"
+        try:
+            infos = socket.getaddrinfo(host, p.port or (443 if p.scheme == "https" else 80),
+                                       type=socket.SOCK_STREAM)
+        except Exception:
+            return False, "无法解析目标主机"
+        if not infos:
+            return False, "无法解析目标主机"
+        for info in infos:
+            try:
+                ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+            except ValueError:
+                return False, "目标地址不合法"
+            if not ip.is_global or ip.is_multicast:
+                return False, "不允许访问本机、内网或保留地址"
+        return True, ""
+    except Exception:
+        return False, "URL 不合法"
 
 
 def extract_urls(text: str, limit: int = 2) -> list[str]:
@@ -177,13 +214,9 @@ def probe_page(url: str, timeout_ms: int = 25000, wait_ms: int = 1400, max_chars
     只做观察（goto + 读取 DOM），不点击、不填表、不提交。
     """
     result: dict[str, Any] = {"ok": False, "url": url}
-    try:
-        p = urlparse(str(url or "").strip())
-        if p.scheme not in ("http", "https") or not p.netloc:
-            result["error"] = "仅支持 http/https 网址"
-            return result
-    except Exception:
-        result["error"] = "URL 不合法"
+    safe, reason = _public_target(url)
+    if not safe:
+        result["error"] = reason
         return result
     exe = _browser_executable()
     if not exe:
@@ -197,15 +230,28 @@ def probe_page(url: str, timeout_ms: int = 25000, wait_ms: int = 1400, max_chars
             try:
                 ctx = browser.new_context(viewport={"width": 1440, "height": 1000}, locale="zh-CN")
                 page = ctx.new_page()
+                def _guard(route):
+                    target = route.request.url
+                    if target.startswith(("data:", "blob:")):
+                        route.continue_()
+                        return
+                    ok, _ = _public_target(target)
+                    route.continue_() if ok else route.abort()
+                page.route("**/*", _guard)
                 page.goto(url, wait_until="domcontentloaded", timeout=int(timeout_ms))
                 try:
                     page.wait_for_timeout(int(wait_ms))
                 except Exception:
                     pass
                 info = page.evaluate(_SNAPSHOT_JS)
+                final_url = str(info.get("url") or url)
+                final_ok, final_reason = _public_target(final_url)
+                if not final_ok:
+                    result["error"] = "页面跳转到不允许的目标：" + final_reason
+                    return result
                 result.update({
                     "ok": True,
-                    "url": str(info.get("url") or url),
+                    "url": final_url,
                     "title": str(info.get("title") or ""),
                     "snapshot": format_snapshot(info, max_chars=max_chars),
                     "counts": {"inputs": len(info.get("inputs") or []), "buttons": len(info.get("primary") or []), "links": len(info.get("links") or [])},

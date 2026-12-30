@@ -24,7 +24,7 @@ function run(cmd, args, opts = {}) {
 }
 
 if (!fs.existsSync(vpy)) {
-  console.error(`找不到 Python 虚拟环境：${vpy}\n请先按 docs/Tauri迁移方案与进展.md 准备 src-python/.venv。`);
+  console.error(`找不到 Python 虚拟环境：${vpy}\n请先准备 src-python/.venv 并安装 src-python/pyproject.toml 中的依赖。`);
   process.exit(1);
 }
 

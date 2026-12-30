@@ -58,6 +58,11 @@ def _dispatch(method: str, p: dict):
         return desktop_ops.click(float(p.get("x", 0) or 0), float(p.get("y", 0) or 0),
                                  button=p.get("button", "left"), click_type=p.get("clickType", "click"),
                                  click_count=int(p.get("clickCount", 1) or 1), duration=int(p.get("duration", 0) or 0))
+    if method == "desktop.drag":
+        # Same wire arguments as Tauri desktopDrag. Keep holdMs=0 and the full release receipt.
+        return desktop_ops.drag(p["x1"], p["y1"], p["x2"], p["y2"], button=p.get("button", "left"),
+                                duration_ms=p.get("durationMs", 500), hold_ms=p.get("holdMs", 80),
+                                points=p.get("points"))
     if method == "desktop.scroll":
         return desktop_ops.scroll(float(p.get("x", 0) or 0), float(p.get("y", 0) or 0),
                                   direction=p.get("direction", "down"), amount=int(p.get("amount", 3) or 3))

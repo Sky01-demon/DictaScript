@@ -376,6 +376,82 @@ class _Compiler:
             self.warnings.append(f"第 {idx + 1} 步是裸坐标点击（fragile: coordinate_only）")
             return
 
+        if action == "drag":
+            px, py = s.get("px"), s.get("py")
+            if px is None or py is None:
+                raise CompileError(f"第 {idx + 1} 步 drag 缺少起点像素坐标")
+            to_px, to_py = s.get("to_px"), s.get("to_py")
+            if to_px is None or to_py is None:
+                pts = s.get("points_px") if isinstance(s.get("points_px"), list) else []
+                if pts:
+                    to_px, to_py = pts[-1][0], pts[-1][1]
+            if to_px is None or to_py is None:
+                raise CompileError(f"第 {idx + 1} 步 drag 缺少终点像素坐标")
+            button = str(s.get("button") or "left")
+            duration = max(50, min(15000, int(s.get("duration") or s.get("duration_ms") or 500)))
+            hold_ms = max(0, min(1000, int(s.get("hold_ms") if s.get("hold_ms") is not None else 80)))
+            points_px = [[int(p[0]), int(p[1])] for p in (s.get("points_px") or [])
+                         if isinstance(p, (list, tuple)) and len(p) == 2]
+            node_cfg: dict[str, Any] = {
+                "x": int(px), "y": int(py), "x2": int(to_px), "y2": int(to_py),
+                "button": button, "duration": duration, "holdMs": hold_ms,
+                "failOnError": True,
+            }
+            if points_px:
+                node_cfg["points"] = json.dumps(points_px, ensure_ascii=False)
+            self._add_node("desktop.mouseDrag",
+                           label_base + f"鼠标拖拽 ({px},{py}) → ({to_px},{to_py}) ⚠ fragile",
+                           node_cfg)
+            py_step: dict[str, Any] = {
+                "action": "mouse_drag", "x": int(px), "y": int(py),
+                "x2": int(to_px), "y2": int(to_py), "button": button,
+                "duration": duration, "hold_ms": hold_ms,
+            }
+            if points_px:
+                py_step["points_px"] = points_px
+            self.py_steps.append(py_step)
+            wf_summary: dict[str, Any] = {"step": idx, "action": "drag", "compiled": "desktop.mouseDrag",
+                                           "x": int(px), "y": int(py), "x2": int(to_px), "y2": int(to_py),
+                                           "button": button, "duration": duration, "holdMs": hold_ms,
+                                           "fragile": True}
+            if points_px:
+                wf_summary["points_count"] = len(points_px)
+            self.workflow_steps.append(wf_summary)
+            self.fragile.append({"step": idx, "kind": "coordinate_only",
+                                 "reason": "拖拽使用录制时屏幕像素坐标（起止/路径点），换分辨率或布局可能偏移"})
+            self.warnings.append(f"第 {idx + 1} 步是坐标拖拽（fragile: coordinate_only）")
+            self._prev_target = None
+            return
+
+        if action == "draw":
+            kind = str(s.get("kind") or "").strip().lower()
+            if kind not in {"flower", "duck", "heart", "star", "smile", "circle", "rect",
+                            "arrow", "text", "stroke", "clear"}:
+                raise CompileError(f"第 {idx + 1} 步 draw kind 不受支持：{kind!r}")
+            py: dict[str, Any] = {"action": "draw", "kind": kind}
+            for k in ("x", "y", "size", "color", "width", "text", "points", "duration_ms", "smooth"):
+                if s.get(k) is not None:
+                    py[k] = s[k]
+            if kind == "text":
+                label = label_base + "屏幕文字标注"
+            elif kind == "clear":
+                label = label_base + "清除屏幕画笔标注"
+            else:
+                label = label_base + f"屏幕绘制 {kind}"
+            # Use the already-supported system.log node type so workflow.json
+            # stays importable by the main platform (no invented node type).
+            self._add_node("system.log", label, {"message": "屏幕标注：" + kind})
+            self.py_steps.append(py)
+            summary: dict[str, Any] = {"step": idx, "action": "draw", "kind": kind}
+            for k in ("x", "y", "size", "duration_ms", "color", "text"):
+                if k in py:
+                    summary[k] = py[k]
+            if kind == "stroke":
+                summary["points_count"] = len(py.get("points") or [])
+            self.workflow_steps.append(summary)
+            self._prev_target = None
+            return
+
         raise CompileError(f"第 {idx + 1} 步动作 {action!r} 暂不支持编译为脚本")
 
     # ---- outputs -----------------------------------------------------------
@@ -594,6 +670,35 @@ def _run(uia, desktop_ops, procops, params, timeout):
             rr = desktop_ops.click(int(step["x"]), int(step["y"]), button="none", click_type="move", duration=0) or {}
             if not rr.get("success", True):
                 return False, n, f"move failed: {str(rr)[:200]}"
+        elif act == "mouse_drag":
+            try:
+                rr = desktop_ops.drag(
+                    int(step["x"]), int(step["y"]), int(step.get("x2", 0)), int(step.get("y2", 0)),
+                    button=step.get("button", "left"),
+                    duration_ms=int(step.get("duration", step.get("duration_ms", 500))),
+                    hold_ms=int(step.get("hold_ms", 80)),
+                    points=step.get("points_px") or None,
+                ) or {}
+            except Exception as exc:
+                return False, n, f"drag raised {type(exc).__name__}: {str(exc)[:200]}"
+            if rr.get("released") is False and rr.get("down_sent") is not False:
+                return False, n, "未确认鼠标按键已释放，脚本已停止。请手动检查并松开鼠标键。"
+            if not rr.get("success"):
+                return False, n, f"drag failed: {str(rr)[:200]}"
+            _emit(f"[{n}/{len(STEPS)}] drag ok (fragile coordinate)")
+        elif act == "draw":
+            try:
+                from rpa_backend import screen_overlay as _so
+                if step.get("kind") == "clear":
+                    _so.clear_draw()
+                else:
+                    spec = {k: v for k, v in step.items() if k != "action"}
+                    if not _so.draw(spec):
+                        _emit(f"[{n}/{len(STEPS)}] draw overlay unavailable (no GUI?) — skipped")
+                time.sleep(0.2)
+                _emit(f"[{n}/{len(STEPS)}] draw {step.get('kind')} queued")
+            except Exception as exc:
+                _emit(f"[{n}/{len(STEPS)}] draw {step.get('kind')} skipped: {type(exc).__name__}: {str(exc)[:160]}")
         else:
             return False, n, f"unsupported compiled step: {act!r}"
         _emit(f"[{n}/{len(STEPS)}] {act} done in {int((time.time() - t0) * 1000)}ms")

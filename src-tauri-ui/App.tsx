@@ -128,7 +128,7 @@ const App: React.FC = () => {
 
       <div className="app-foot">
         <span>Free-RPA Next v{info?.version || '0.1.0'} · Tauri 2 + tauri-plugin-py-runtime</span>
-        <span>Electron 版 1.7.1 仍保留可用；本应用用于新架构与桌面能力验证</span>
+        <span>旧 Electron 入口仅作历史兼容；请优先使用 Tauri 版</span>
       </div>
     </div>
   );

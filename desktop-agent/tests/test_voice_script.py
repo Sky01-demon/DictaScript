@@ -120,9 +120,12 @@ class SafetyGateTests(unittest.TestCase):
         d = safety_gate.assess("帮我点一下这里", [{"action": "click", "x": 400, "y": 300}])
         self.assertIn("coordinate_click", d.categories)
         self.assertTrue(d.requires_confirmation)
-        # probe-attached benign label is allowed to stay non-confirm (ordinary UI click)
-        d2 = safety_gate.assess("帮我点一下这里", [{"action": "click", "x": 400, "y": 300, "target_label": "Edit「内容」"}])
-        self.assertFalse(d2.requires_confirmation)
+        # A label is not permission to move the system pointer.
+        d2 = safety_gate.assess("帮我点一下这里", [{"action": "click", "x": 400, "y": 300, "target_label": "Edit「内容」"}],
+                                {'safety':{'pointer_mode':'physical'}})
+        self.assertTrue(d2.requires_confirmation and d2.once)
+        self.assertNotIn('coordinate_click', d2.categories)
+        self.assertFalse(safety_gate.assess('点击内容', [{'action':'press','target_label':'Edit「内容」'}]).requires_confirmation)
         # probe-attached dangerous label forces confirmation even with neutral instruction
         d3 = safety_gate.assess("帮我点一下这里", [{"action": "click", "x": 400, "y": 300, "target_label": "Button「删除全部」"}])
         self.assertTrue(d3.requires_confirmation)

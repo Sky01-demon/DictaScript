@@ -9,6 +9,8 @@ release/
 out/
 build/
 *.tsbuildinfo
+/build-assets/
+src-tauri/.rpa-installer.generated.conf.json
 
 # === 自签名测试产物（仅本机测试，切勿对外分发） ===
 release-tauri/selfsigned/
@@ -79,9 +81,6 @@ target/
 *.obj
 *.class
 *.exe
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
 .npm
 .eslintcache
 *.local
@@ -93,4 +92,3 @@ nuxt/
 @AutomationLog.txt
 
 release-voice/
-

@@ -9,7 +9,7 @@ const net = require('net');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
-// 统一入口：FREE_RPA_EXE 指定 → 用它；否则用仓库构建（见 e2e-common.cjs）
+// 统一入口：FREE_RPA_EXE 指定 → 用它；否则挑「仓库构建 / D 盘部署」里更新的那份（见 e2e-common.cjs）
 const EXE = require('./e2e-common.cjs').resolveExe();
 const PORT = 9421;
 

@@ -116,6 +116,7 @@ COMMANDS = [
     "system.clipboardRead",
     "system.clipboardWrite",
     "desktop.click",
+    "desktop.drag",
     "desktop.keys",
     "desktop.hotkey",
     "desktop.scroll",
@@ -867,6 +868,28 @@ def desktop_click(
 ) -> dict:
     try:
         return desktop_ops.click(x, y, button=button, click_type=click_type, click_count=click_count, duration=duration)
+    except Exception as exc:
+        raise _err(exc)
+
+
+@app.command("desktop.drag")
+def desktop_drag(
+    x1: float,
+    y1: float,
+    x2: float = 0,
+    y2: float = 0,
+    button: str = "left",
+    duration_ms: int = 500,
+    hold_ms: int = 80,
+    points: list | None = None,
+) -> dict:
+    try:
+        result = desktop_ops.drag(x1, y1, x2, y2, button=button, duration_ms=duration_ms,
+                                  hold_ms=hold_ms, points=points)
+        if result.get("released") is not True:
+            return {**result, "success": False, "released": False,
+                    "error": result.get("error") or "拖拽抬键未确认，请先检查鼠标按键状态"}
+        return result
     except Exception as exc:
         raise _err(exc)
 

@@ -13,7 +13,7 @@ window.__agentTest hooks) against a loopback mock VLM + a real Tk target window:
   * no screenshot base64 in audit / no screenshot persisted
 
 Run with the project venv:
-  python desktop-agent/tests/webui_smoke.py
+  <repo>\\src-python\\.venv\\Scripts\\python.exe <repo>\\desktop-agent\\tests\\webui_smoke.py
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from mock_local_vlm import MockServer  # noqa: E402
 from rpa_backend import windows as backend_windows  # type: ignore  # noqa: E402
 from webui import run_web_ui  # noqa: E402
 
-TMP = Path(tempfile.gettempdir()) / f"webui-smoke-{time.strftime('%Y%m%d-%H%M%S')}"
+TMP = Path(tempfile.gettempdir()) / f"dictascript-webui-smoke-{time.strftime('%Y%m%d-%H%M%S')}"
 TMP.mkdir(parents=True, exist_ok=True)
 DATA = TMP / "data"
 CFG = TMP / "webui-config.json"

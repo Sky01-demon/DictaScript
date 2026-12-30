@@ -28,9 +28,13 @@ const release = args.includes('--release');
 const skipPy = args.includes('--skip-py');
 const noUi = args.includes('--no-ui');
 
-const toolchain = process.env.RPA_TOOLCHAIN || path.join(os.homedir(), 'rpa-toolchain');
-const targetDir = process.env.RPA_TARGET_DIR || path.join(os.homedir(), 'rpa-target');
-const assetsDir = process.env.RPA_ASSETS_DIR || path.join(os.homedir(), 'rpa-assets');
+// Fresh checkouts have no author-specific D:\ paths. Set RPA_TOOLCHAIN,
+// RPA_TARGET_DIR and RPA_ASSETS_DIR to ASCII-only directories (MinGW's
+// windres can reject non-ASCII workspace paths).
+const buildHome = process.env.RPA_BUILD_HOME || path.join(os.homedir(), '.rpa-build');
+const toolchain = process.env.RPA_TOOLCHAIN || path.join(buildHome, 'toolchain');
+const targetDir = process.env.RPA_TARGET_DIR || path.join(buildHome, 'target');
+const assetsDir = process.env.RPA_ASSETS_DIR || path.join(buildHome, 'assets');
 const cargoHome = path.join(toolchain, 'cargo');
 const rustupHome = path.join(toolchain, 'rustup');
 const mingwBin = path.join(toolchain, 'msys2', 'msys64', 'mingw64', 'bin');
@@ -62,15 +66,15 @@ for (const [label, p] of [['cargo', cargo], ['gcc', gcc], ['g++', gxx]]) {
     fail(
       `找不到 ${label}：${p}\n` +
         `请先准备工具链（Rust GNU + MSYS2 MinGW），或设置环境变量 RPA_TOOLCHAIN 指向包含 cargo/ 与 msys2/ 的目录。\n` +
-        `参考 docs/Tauri迁移方案与进展.md 的「工具链准备」。`,
+        `请准备 Rust GNU + MSYS2 MinGW 工具链，并将 RPA_TOOLCHAIN 指向包含 cargo/ 与 msys2/ 的目录。`,
     );
   }
 }
-const pyVenv = path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
+const pyVenv = process.env.RPA_TAURI_PYTHON || path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
 if (!fs.existsSync(pyVenv)) {
   fail(
     `找不到 Python 虚拟环境：${pyVenv}\n` +
-      `请先创建：python -m venv src-python\\.venv 并安装 src-python\\pyproject.toml 的依赖（tauri-runtime / uiautomation / pynput / pillow / nuitka）。`,
+      `请先创建：python -m venv src-python\\.venv 并安装 src-python\\pyproject.toml 中的 Python 后端依赖。`,
   );
 }
 
@@ -117,6 +121,36 @@ if (release && !skipPy) {
   run(tr, ['build'], { cwd: path.join(repo, 'src-python'), env });
   const runtimeExe = path.join(repo, 'src-python', 'dist', 'runtime', 'runtime.exe');
   if (!fs.existsSync(runtimeExe)) fail(`Nuitka 打包完成但未找到 ${runtimeExe}`);
+  // LGPLv3: pynput stays external to the compiled executable. Ship the exact
+  // unmodified wheel sources + licence beside runtime.exe so users can replace
+  // the library without rebuilding. recorder.py loads runtime/vendor/pynput.
+  const pySite = path.join(repo, 'src-python', '.venv', 'Lib', 'site-packages');
+  const pyVendor = path.join(repo, 'src-python', 'dist', 'runtime', 'vendor');
+  const pynputSrc = path.join(pySite, 'pynput');
+  const pynputDst = path.join(pyVendor, 'pynput');
+  if (!fs.existsSync(path.join(pynputSrc, '__init__.py'))) fail('缺少 pynput 源码，无法生成 LGPL 可替换运行时');
+  fs.rmSync(pynputDst, { recursive: true, force: true });
+  fs.mkdirSync(pynputDst, { recursive: true });
+  fs.cpSync(pynputSrc, pynputDst, {
+    recursive: true,
+    filter: (src) => !src.split(path.sep).includes('__pycache__') && !src.endsWith('.pyc'),
+  });
+  const pynputDist = fs.readdirSync(pySite).find((n) => /^pynput-.*\.dist-info$/.test(n));
+  if (!pynputDist) fail('缺少 pynput 的 dist-info 许可目录');
+  const licenseDir = path.join(pySite, pynputDist, 'licenses');
+  const licenseSrc = path.join(licenseDir, 'COPYING.LGPL');
+  if (!fs.existsSync(licenseSrc)) fail('缺少 pynput 的 LGPLv3 许可文本');
+  fs.copyFileSync(licenseSrc, path.join(pynputDst, 'COPYING.LGPL'));
+  // pynput imports six. It is MIT-licensed; keep it in the same replaceable
+  // vendor directory instead of adding it to the compiled runtime.
+  const sixSrc = path.join(pySite, 'six.py');
+  const sixDist = fs.readdirSync(pySite).find((n) => /^six-.*\.dist-info$/.test(n));
+  if (!fs.existsSync(sixSrc) || !sixDist || !fs.existsSync(path.join(pySite, sixDist, 'LICENSE'))) {
+    fail('缺少 pynput 依赖 six 的源码或 MIT 许可文本');
+  }
+  fs.copyFileSync(sixSrc, path.join(pyVendor, 'six.py'));
+  fs.copyFileSync(path.join(pySite, sixDist, 'LICENSE'), path.join(pyVendor, 'LICENSE-six-MIT.txt'));
+  console.log(`\n[tauri-build] pynput 以未修改源码随运行时提供：${pynputDst}`);
   const mb = (fs.statSync(runtimeExe).size / 1024 / 1024).toFixed(1);
   console.log(`\n[tauri-build] ✅ Python 加固运行时已生成：${runtimeExe}（${mb} MB）`);
 } else if (release && skipPy) {
@@ -178,17 +212,18 @@ if (release) {
   } else {
     console.log(`[tauri-build] ⚠️ 未找到 ${runtimeSrc}，release exe 需要把 runtime 放到它旁边才能启动 Python 后端`);
   }
-  // 独立 Nuitka 语音助手（release-voice 构建产物）。放进便携 release 的
+  // 独立 PyInstaller 语音助手（release-voice 构建产物）。放进便携 release 的
   // voice-assistant/ 供 AI 助手面板入口和安装包 resources 共用。
-  const voiceSrc = path.join(repo, 'release-voice', 'Free-RPA-Voice-Assistant');
+  const voiceSrc = path.join(repo, 'release-voice', 'DictaScript-Voice');
   const voiceDst = path.join(outDir, 'voice-assistant');
-  if (fs.existsSync(path.join(voiceSrc, 'Free-RPA-Voice-Assistant.exe'))) {
+  const voiceExe = 'DictaScript 语音助手.exe';
+  if (fs.existsSync(path.join(voiceSrc, voiceExe))) {
     try {
       fs.rmSync(voiceDst, { recursive: true, force: true });
       fs.cpSync(voiceSrc, voiceDst, { recursive: true });
       fs.writeFileSync(
         path.join(outDir, '启动语音助手.cmd'),
-        '@echo off\r\nstart "" "%~dp0voice-assistant\\Free-RPA-Voice-Assistant.exe" --ui %*\r\n',
+        `@echo off\r\nchcp 65001 >nul\r\nstart "" "%~dp0voice-assistant\\${voiceExe}" --ui %*\r\n`,
         'utf-8',
       );
       console.log(`[tauri-build] 📦 已复制语音助手到 ${voiceDst}`);
@@ -199,7 +234,7 @@ if (release) {
       throw err;
     }
   } else {
-    console.log(`[tauri-build] ⚠️ 未找到 ${voiceSrc}，便携 release 将不含语音助手（先跑 desktop-agent/build_voice_exe.ps1）`);
+    fail(`未找到 ${voiceSrc} 下的 ${voiceExe}。请先运行 desktop-agent/build_voice_exe.py，避免发布旧版语音程序。`);
   }
 }
 console.log(`[tauri-build] 完成。debug 模式直接双击 exe 即可（依赖 src-python/.venv）；release 模式使用 Nuitka 加固运行时。`);

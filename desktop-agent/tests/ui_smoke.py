@@ -33,7 +33,7 @@ except Exception:
     ImageGrab = None
 from rpa_backend import windows as backend_windows  # type: ignore  # noqa: E402
 
-TMP = Path(tempfile.gettempdir()) / f"ui-smoke-{time.strftime('%Y%m%d-%H%M%S')}"
+TMP = Path(tempfile.gettempdir()) / f"dictascript-ui-smoke-{time.strftime('%Y%m%d-%H%M%S')}"
 TMP.mkdir(parents=True, exist_ok=True)
 DATA = TMP / "data"
 CFG = TMP / "ui-config.json"

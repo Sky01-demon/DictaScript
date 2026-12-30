@@ -10,8 +10,27 @@ import threading
 import time
 from typing import Any
 import ctypes
+import os
+import sys
 
-from pynput import keyboard, mouse
+# pynput is LGPLv3 and intentionally NOT compiled into runtime.exe. Release
+# bundles ship its unmodified source under runtime/vendor/pynput (with the
+# licence) and load it from there, so users can inspect/replace that library
+# without rebuilding the executable. Source checkouts resolve the normal venv.
+try:
+    from pynput import keyboard, mouse
+except ModuleNotFoundError:
+    _here = os.path.dirname(os.path.abspath(__file__))
+    _candidates = [
+        os.environ.get("RPA_PYNPUT_VENDOR", ""),
+        os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "vendor"),
+        os.path.join(os.path.dirname(os.path.dirname(_here)), "vendor"),
+    ]
+    for _candidate in _candidates:
+        if _candidate and os.path.isfile(os.path.join(_candidate, "pynput", "__init__.py")):
+            sys.path.insert(0, _candidate)
+            break
+    from pynput import keyboard, mouse
 
 from . import windows as win
 

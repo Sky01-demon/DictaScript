@@ -1,6 +1,6 @@
 """桌面元素级自动化（Windows UI Automation）。
 
-设计要点（依据本机实测，见 docs/UIA桌面元素自动化-可行性方案.md）：
+设计要点（依据本机实测）：
 - 只用逐层 Children 遍历（`GetChildren`），禁止 FindAll(Descendants)（Chromium 上会卡到几分钟）；
 - 每次调用都用「窗口句柄 + 路径描述符」重新定位，不把 COM 对象暴露给前端；
 - 描述符里存每一层的索引 + controlType/name/automationId/className，重定位时逐层回退；
@@ -9,9 +9,12 @@
 from __future__ import annotations
 
 import ctypes
+import functools
+import queue
 import re
 import threading
 import time
+import traceback
 from typing import Any, Optional
 
 import uiautomation as auto
@@ -67,10 +70,103 @@ def _ensure_com() -> None:
     if getattr(_com_tls, "ready", False):
         return
     try:
-        ctypes.windll.ole32.CoInitializeEx(None, 0x2)
+        # UI Automation clients must run in a single-threaded apartment.  All
+        # public functions are dispatched to the resident UIA thread below;
+        # this STA init is the only fallback if a private helper is called on
+        # an already-owning thread.
+        ctypes.windll.ole32.CoInitializeEx(None, 0x0)
     except Exception:
         pass
     _com_tls.ready = True
+
+
+# ---------------------------------------------------------------------------
+# r23: one resident STA thread owns every UIAutomation COM object.
+#
+# uiautomation's module-level Automation/Control caches are not thread-safe.
+# Previously worker, voice, anchor, hotkey and JS API threads all called into
+# COM concurrently (sometimes in MTA), which produced 0x80010108 storms and
+# native access-violation crashes.  Public functions below are wrapped at the
+# end of this module: callers submit a closure to this one thread and wait for
+# a pure-Python result.  Re-entrant calls from the UIA thread execute directly
+# so resolve() -> tree() -> info() cannot deadlock on its own queue.
+# ---------------------------------------------------------------------------
+_UIA_QUEUE: "queue.Queue[Any]" = queue.Queue()
+_UIA_THREAD: threading.Thread | None = None
+_UIA_THREAD_IDENT: int | None = None
+_UIA_START_LOCK = threading.Lock()
+_UIA_EXEC_DEFAULT_TIMEOUT = 15.0
+
+
+def _uia_thread_main() -> None:
+    global _UIA_THREAD_IDENT
+    _UIA_THREAD_IDENT = threading.get_ident()
+    try:
+        _ensure_com()
+        while True:
+            item = _UIA_QUEUE.get()
+            if item is None:
+                return
+            fn, args, kwargs, box, done = item
+            try:
+                box["value"] = fn(*args, **kwargs)
+            except BaseException as exc:  # propagate to the waiting caller
+                box["error"] = exc
+                box["traceback"] = exc.__traceback__
+            finally:
+                done.set()
+    finally:
+        try:
+            ctypes.windll.ole32.CoUninitialize()
+        except Exception:
+            pass
+        _UIA_THREAD_IDENT = None
+
+
+def _uia_executor() -> threading.Thread:
+    global _UIA_THREAD
+    with _UIA_START_LOCK:
+        if _UIA_THREAD is None or not _UIA_THREAD.is_alive():
+            _UIA_THREAD = threading.Thread(target=_uia_thread_main,
+                                           name="rpa-uia-sta", daemon=True)
+            _UIA_THREAD.start()
+        return _UIA_THREAD
+
+
+def _run_in_uia_thread(fn, *args, timeout: float | None = None, **kwargs):
+    """Execute fn on the single STA UIA thread and wait (bounded)."""
+    if _UIA_THREAD_IDENT is not None and threading.get_ident() == _UIA_THREAD_IDENT:
+        return fn(*args, **kwargs)
+    _uia_executor()
+    done = threading.Event()
+    box: dict[str, Any] = {}
+    _UIA_QUEUE.put((fn, args, kwargs, box, done))
+    wait_s = float(timeout if timeout is not None else _UIA_EXEC_DEFAULT_TIMEOUT)
+    if not done.wait(max(0.2, wait_s)):
+        # Never let the caller hang forever; the queued task will still run
+        # on the STA thread when its turn arrives and its result is dropped.
+        raise UiaError("uia_timeout", f"UIA 操作超时（>{wait_s:.1f}s），已返回空结果")
+    if "error" in box:
+        exc = box["error"]
+        try:
+            raise exc.with_traceback(box.get("traceback"))
+        except BaseException:
+            raise
+    return box.get("value")
+
+
+def _uia_task_timeout(name: str, args: tuple, kwargs: dict) -> float:
+    """Longer bound for blocking wait/pick calls; normal calls are bounded too."""
+    try:
+        if name == "wait_element":
+            t = kwargs.get("timeout_sec", args[1] if len(args) > 1 else 5.0)
+            return max(5.0, float(t) + 3.0)
+        if name == "pick_at_cursor":
+            t = kwargs.get("delay_ms", args[0] if args else 3000)
+            return max(5.0, float(t) / 1000.0 + 3.0)
+    except Exception:
+        pass
+    return _UIA_EXEC_DEFAULT_TIMEOUT
 
 VK_CONTROL = 0x11
 VK_BACK = 0x08
@@ -437,7 +533,8 @@ def _resolve_from_window(window_ctrl, description: dict):
     return parent
 
 
-def resolve(description: dict):
+def _resolve_control(description: dict):
+    """Internal: returns a live COM control; call only on the STA UIA thread."""
     _ensure_com()
     if not isinstance(description, dict) or not description.get("window"):
         raise UiaError("invalid_args", "元素描述符格式不对：需要 {window, path}")
@@ -620,7 +717,7 @@ def click(
     ctrl = None
     window = None
     if description:
-        ctrl = resolve(description)
+        ctrl = _resolve_control(description)
         window = description.get("window") or {}
         bounds = _control_bounds(ctrl)
         cx, cy = rect_center(bounds)
@@ -645,7 +742,7 @@ def click(
         # off-screen minimized rectangle. Re-read the element after restore so a
         # mouse click lands on the real control instead of at -32000,-32000.
         try:
-            ctrl = resolve(description)
+            ctrl = _resolve_control(description)
             bounds = _control_bounds(ctrl)
             cx, cy = rect_center(bounds)
             ctype = _ct(ctrl)
@@ -670,6 +767,14 @@ def click(
 
 
 def _read_value(ctrl) -> Optional[str]:
+    # A password editor's ValuePattern exposes the secret to UIA. Never read
+    # it, including for write readback: this layer only reports the fact of
+    # the write, not the credential.
+    try:
+        if bool(getattr(ctrl, "IsPassword", False)):
+            return None
+    except Exception:
+        return None
     p = _pattern(ctrl, "ValuePattern")
     if p is not None:
         try:
@@ -680,7 +785,7 @@ def _read_value(ctrl) -> Optional[str]:
 
 
 def set_value(description: dict, text: str, mode: str = "auto", clear: bool = True, activate: bool = True) -> dict:
-    ctrl = resolve(description)
+    ctrl = _resolve_control(description)
     window = description.get("window") or {}
     mode = (mode or "auto").lower()
     text = "" if text is None else str(text)
@@ -700,7 +805,7 @@ def set_value(description: dict, text: str, mode: str = "auto", clear: bool = Tr
                 try:
                     p.SetValue(text)
                     time.sleep(0.08)
-                    readback = _read_value(ctrl)
+                    readback = None if is_password else _read_value(ctrl)
                     if mode == "value" or is_password or (readback is not None and readback.rstrip("\r") == text):
                         return {"ok": True, "method": "value", "readback": readback}
                 except Exception as exc:
@@ -770,7 +875,7 @@ def set_value(description: dict, text: str, mode: str = "auto", clear: bool = Tr
                     time.sleep(0.12)
         type_text(text)
         time.sleep(0.15)
-        readback = _read_value(ctrl)
+        readback = None if is_password else _read_value(ctrl)
         if readback is None or readback.rstrip("\r") == text:
             break
         if not clear:
@@ -789,11 +894,17 @@ def set_value(description: dict, text: str, mode: str = "auto", clear: bool = Tr
 
 
 def get_text(description: dict, mode: str = "auto", max_length: int = 20000) -> dict:
-    ctrl = resolve(description)
+    ctrl = _resolve_control(description)
     mode = (mode or "auto").lower()
     max_length = max(1, min(200000, int(max_length)))
+    try:
+        is_password = bool(getattr(ctrl, "IsPassword", False))
+    except Exception:
+        is_password = True
 
     def _value():
+        if is_password:
+            return None
         p = _pattern(ctrl, "ValuePattern")
         if p is None:
             return None
@@ -803,6 +914,8 @@ def get_text(description: dict, mode: str = "auto", max_length: int = 20000) -> 
             return None
 
     def _text():
+        if is_password:
+            return None
         p = _pattern(ctrl, "TextPattern")
         if p is None:
             return None
@@ -817,11 +930,15 @@ def get_text(description: dict, mode: str = "auto", max_length: int = 20000) -> 
 
     if mode == "value":
         v = _value()
+        if is_password:
+            raise UiaError("password_protected", "密码输入框内容不可读取")
         if v is None:
             raise UiaError("no_value_pattern", "该元素不支持 ValuePattern")
         return {"text": v, "source": "value"}
     if mode == "text":
         t = _text()
+        if is_password:
+            raise UiaError("password_protected", "密码输入框内容不可读取")
         if t is None:
             raise UiaError("no_text_pattern", "该元素不支持 TextPattern")
         return {"text": t, "source": "text"}
@@ -840,11 +957,14 @@ def get_text(description: dict, mode: str = "auto", max_length: int = 20000) -> 
 
 
 def get_attribute(description: dict) -> dict:
-    ctrl = resolve(description)
+    ctrl = _resolve_control(description)
     data = info(ctrl, with_patterns=True)
-    try:
-        data["value"] = _read_value(ctrl)
-    except Exception:
+    if not data.get("isPassword"):
+        try:
+            data["value"] = _read_value(ctrl)
+        except Exception:
+            data["value"] = None
+    else:
         data["value"] = None
     for attr, key in [
         ("HasKeyboardFocus", "hasFocus"),
@@ -862,7 +982,7 @@ def get_attribute(description: dict) -> dict:
 
 
 def focus(description: dict, activate: bool = True) -> dict:
-    ctrl = resolve(description)
+    ctrl = _resolve_control(description)
     window = description.get("window") or {}
     if activate and window.get("hwnd"):
         try:
@@ -888,7 +1008,7 @@ def _visible(ctrl) -> bool:
 def inspect_existing(description: dict, state: str = "exists") -> dict:
     state = (state or "exists").lower()
     try:
-        ctrl = resolve(description)
+        ctrl = _resolve_control(description)
     except UiaError as exc:
         if state == "absent":
             return {"matched": True, "exists": False, "visible": False}
@@ -913,7 +1033,7 @@ def wait_element(description: dict, timeout_sec: float = 5.0, interval_ms: int =
     last_error = ""
     while True:
         try:
-            ctrl = resolve(description)
+            ctrl = _resolve_control(description)
             exists = True
             visible = _visible(ctrl)
             last_info = info(ctrl, with_patterns=True)
@@ -944,7 +1064,7 @@ def wait_element(description: dict, timeout_sec: float = 5.0, interval_ms: int =
 
 
 def pattern_action(description: dict, action: str, activate: bool = True) -> dict:
-    ctrl = resolve(description)
+    ctrl = _resolve_control(description)
     window = description.get("window") or {}
     action = (action or "").lower()
     if activate and window.get("hwnd"):
@@ -1024,7 +1144,7 @@ def screenshot(description: Optional[dict] = None, hwnd: Optional[int] = None, s
 
     bounds = None
     if description:
-        ctrl = resolve(description)
+        ctrl = _resolve_control(description)
         bounds = _control_bounds(ctrl)
     elif hwnd:
         bounds = win.get_window_info(int(hwnd))["bounds"]
@@ -1037,3 +1157,30 @@ def screenshot(description: Optional[dict] = None, hwnd: Optional[int] = None, s
     img = ImageGrab.grab(bbox=(bounds["x"], bounds["y"], bounds["x"] + bounds["width"], bounds["y"] + bounds["height"]), all_screens=True)
     img.save(path)
     return {"path": path, "width": img.width, "height": img.height, "bounds": bounds}
+
+
+# Public UIA entry points are wrapped only after every definition exists.
+# `_resolve_control` deliberately remains private: it returns a live COM
+# control and must never be handed to another thread.
+_UIA_PUBLIC_NAMES = (
+    "info", "descriptor_of", "focused", "tree", "find", "at_point",
+    "pick_at_cursor", "click", "set_value", "get_text", "get_attribute",
+    "focus", "inspect_existing", "wait_element", "pattern_action", "screenshot",
+)
+
+
+def _wrap_uia_public(fn):
+    name = getattr(fn, "__name__", "uia")
+
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        timeout = _uia_task_timeout(name, args, kwargs)
+        return _run_in_uia_thread(lambda: fn(*args, **kwargs), timeout=timeout)
+
+    wrapped._uia_sta_wrapped = True  # type: ignore[attr-defined]
+    return wrapped
+
+
+for _uia_name in _UIA_PUBLIC_NAMES:
+    globals()[_uia_name] = _wrap_uia_public(globals()[_uia_name])
+del _uia_name

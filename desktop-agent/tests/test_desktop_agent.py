@@ -17,7 +17,7 @@ ROOT = HERE.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-_TEST_ROOT = Path(os.environ.get("AUDIT_MCP_TEST_ROOT") or (Path(tempfile.gettempdir()) / "dictascript-agent-unit"))
+_TEST_ROOT = Path(os.environ.get("AUDIT_MCP_TEST_ROOT") or (Path(tempfile.gettempdir()) / "dictascript-agent-tests"))
 _TEST_ROOT.mkdir(parents=True, exist_ok=True)
 _TMP = Path(tempfile.mkdtemp(prefix="unit-", dir=str(_TEST_ROOT)))
 os.environ["DESKTOP_AGENT_DATA"] = str(_TMP)
@@ -142,7 +142,7 @@ class PlanValidationTests(unittest.TestCase):
         red = actions.redact_actions_for_audit([a, {"action": "click", "x": 1, "y": 2}])
         self.assertNotIn("text", red[0])
         self.assertEqual(red[0]["text_len"], len("secret-token-123456"))
-        # 审计绝不落输入原文、短预览或可枚举的哈希前缀（WorkBuddy r1 指出的旧漏洞）。
+        # 审计绝不落输入原文、短预览或可枚举的哈希前缀（r1 回归）。
         self.assertNotIn("text_preview", red[0])
         self.assertNotIn("text_sha256", red[0])
         self.assertNotIn("secret-tok", json.dumps(red, ensure_ascii=False))
@@ -298,7 +298,7 @@ class ToleranceTests(unittest.TestCase):
                 "click_max_attempts": attempts, "click_verify_timeout_ms": 30,
                 "click_verify_interval_ms": 20, "verify_radius_px": 50, "min_screen_change_ratio": 0.01}
 
-    def test_click_retries_until_effect_then_succeeds(self):
+    def test_legacy_retry_limit_never_reissues_unconfirmed_click(self):
         fake_ops = mock.Mock()
         fake_ops.click = mock.Mock(return_value={"success": True})
         no = {"changed": False, "by": "none", "ratio": 0.0, "stopped": False}
@@ -310,11 +310,11 @@ class ToleranceTests(unittest.TestCase):
              mock.patch.object(actions, "_foreground_sig", return_value=("1", "Target")), \
              mock.patch.object(actions, "_wait_click_effect", side_effect=[no, yes]) as eff:
             actions._exec_click(fake_ops, res, a, 100, 200, (1000, 800), self._tol(5), None)
-        self.assertTrue(res["ok"])
-        self.assertTrue(res["verified"])
-        self.assertEqual(res["attempts"], 2)
-        self.assertEqual(fake_ops.click.call_count, 2)
-        self.assertEqual(eff.call_count, 2)
+        self.assertFalse(res["ok"])
+        self.assertFalse(res["verified"])
+        self.assertEqual(res["attempts"], 1)
+        self.assertEqual(fake_ops.click.call_count, 1)
+        self.assertEqual(eff.call_count, 1)
 
     def test_click_gives_up_after_max_attempts_bounded(self):
         fake_ops = mock.Mock()
@@ -329,8 +329,8 @@ class ToleranceTests(unittest.TestCase):
             actions._exec_click(fake_ops, res, a, 10, 20, (1000, 800), self._tol(3), None)
         self.assertFalse(res["ok"])
         self.assertFalse(res["verified"])
-        self.assertEqual(res["attempts"], 3)
-        self.assertEqual(fake_ops.click.call_count, 3)
+        self.assertEqual(res["attempts"], 1)
+        self.assertEqual(fake_ops.click.call_count, 1)
         self.assertTrue(res.get("_verify_failed"))
         self.assertIn("未变化", res["detail"])
 

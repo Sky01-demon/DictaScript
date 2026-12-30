@@ -1,11 +1,12 @@
 {
   "name": "free-rpa",
-  "version": "1.7.1",
+  "version": "0.9.0",
   "description": "Free-RPA - 可视化流程自动化平台",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && npm run electron:compile && electron-builder",
+    "build": "npm run tauri:ui",
+    "legacy:electron:build": "tsc && vite build && npm run electron:compile && electron-builder",
     "preview": "vite preview",
     "electron:compile": "esbuild electron/main.ts --bundle --platform=node --external:electron --external:original-fs --external:playwright --external:nodemailer --external:imapflow --external:pdf-parse --external:pdf-lib --external:mammoth --external:docx --external:mysql2 --external:mysql2/promise --external:pg --external:mssql --external:sql.js --alias:node-cron=./node_modules/node-cron/dist/node-cron.cjs --outfile=dist-electron/main.js && esbuild electron/preload.ts --bundle --platform=node --external:electron --conditions=require --format=cjs --outfile=dist-electron/preload.js && esbuild electron/smart-locator.ts --bundle --format=iife --outfile=browser-extension/smart-locator.js",
     "electron:dev": "npm run electron:compile && concurrently \"vite --config vite.config.ts\" \"cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",

@@ -33,9 +33,10 @@ const trustSelfSigned = args.includes('--trust-self-signed');
 const untrustSelfSigned = args.includes('--untrust-self-signed');
 const removeSelfSignedCert = args.includes('--remove-self-signed-cert');
 
-const toolchain = process.env.RPA_TOOLCHAIN || path.join(os.homedir(), 'rpa-toolchain');
-const targetDir = process.env.RPA_TARGET_DIR || path.join(os.homedir(), 'rpa-target');
-const assetsDir = process.env.RPA_ASSETS_DIR || path.join(os.homedir(), 'rpa-assets');
+const buildHome = process.env.RPA_BUILD_HOME || path.join(os.homedir(), '.rpa-build');
+const toolchain = process.env.RPA_TOOLCHAIN || path.join(buildHome, 'toolchain');
+const targetDir = process.env.RPA_TARGET_DIR || path.join(buildHome, 'target');
+const assetsDir = process.env.RPA_ASSETS_DIR || path.join(buildHome, 'assets');
 const cargoHome = path.join(toolchain, 'cargo');
 const rustupHome = path.join(toolchain, 'rustup');
 const mingwBin = path.join(toolchain, 'msys2', 'msys64', 'mingw64', 'bin');
@@ -119,8 +120,7 @@ if (untrustSelfSigned || removeSelfSignedCert) {
 // ---------- 0. 图标（ASCII 路径，绕开 MinGW windres 中文路径问题） ----------
 const iconDir = path.join(assetsDir, 'icons');
 fs.mkdirSync(iconDir, { recursive: true });
-const iconFiles = ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.ico'];
-for (const name of iconFiles) {
+for (const name of ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.ico']) {
   const src = path.join(repo, 'src-tauri', 'icons', name);
   if (!fs.existsSync(src)) fail(`缺少图标：${src}`);
   fs.copyFileSync(src, path.join(iconDir, name));
@@ -130,6 +130,8 @@ for (const name of iconFiles) {
 const releaseExe = path.join(repo, 'release-tauri', 'Free-RPA-Next.exe');
 const wvLoader = path.join(repo, 'release-tauri', 'WebView2Loader.dll');
 const runtimeExe = path.join(repo, 'src-python', 'dist', 'runtime', 'runtime.exe');
+const voiceExe = path.join(repo, 'release-voice', 'DictaScript-Voice', 'DictaScript 语音助手.exe');
+const portableVoice = path.join(repo, 'release-tauri', 'voice-assistant', path.basename(voiceExe));
 const installerConfig = path.join(repo, 'src-tauri', 'tauri.installer.conf.json');
 
 if (!skipBuild) {
@@ -137,20 +139,11 @@ if (!skipBuild) {
   if (!full) buildArgs.push('--skip-py');
   run(process.execPath, buildArgs, { env: process.env });
 }
-for (const [label, p] of [['release 壳', releaseExe], ['WebView2Loader.dll', wvLoader], ['加固运行时', runtimeExe]]) {
+for (const [label, p] of [['release 壳', releaseExe], ['WebView2Loader.dll', wvLoader], ['加固运行时', runtimeExe], ['语音助手', voiceExe], ['便携语音助手', portableVoice]]) {
   if (!fs.existsSync(p)) fail(`缺少前置产物 ${label}：${p}\n请先运行 node scripts/tauri-build.mjs --release（或去掉 --skip-build）`);
 }
+if (!fs.readFileSync(voiceExe).equals(fs.readFileSync(portableVoice))) fail('便携版与待安装的语音助手不一致，请重新构建。');
 if (!fs.existsSync(installerConfig)) fail(`缺少安装包配置：${installerConfig}`);
-// 图标路径在运行时解析到 ASCII 工具目录，避免把本机绝对路径写进仓库配置。
-const installerData = JSON.parse(fs.readFileSync(installerConfig, 'utf-8'));
-installerData.bundle = installerData.bundle || {};
-installerData.bundle.icon = iconFiles.map((name) => path.join(iconDir, name));
-installerData.bundle.windows = installerData.bundle.windows || {};
-installerData.bundle.windows.nsis = installerData.bundle.windows.nsis || {};
-installerData.bundle.windows.nsis.installerIcon = path.join(iconDir, 'icon.ico');
-installerData.bundle.windows.nsis.uninstallerIcon = path.join(iconDir, 'icon.ico');
-const effectiveInstallerConfig = path.join(os.tmpdir(), `dictascript-installer-${process.pid}.json`);
-fs.writeFileSync(effectiveInstallerConfig, JSON.stringify(installerData, null, 2), 'utf-8');
 if (selfSigned) {
   for (const [label, p] of [['证书辅助脚本', certScript], ['自签名脚本', signScript]]) {
     if (!fs.existsSync(p)) fail(`缺少${label}：${p}`);
@@ -228,10 +221,20 @@ if (selfSigned) {
   env.RPA_SIGNTOOL_SHIM_TIMESTAMP = selfSignedTimestamp;
 }
 
-const cliArgs = [tauriCli, 'build', '--bundles', 'nsis', '--config', effectiveInstallerConfig];
+// Render installer icon paths from the actual assets directory instead of
+// retaining a machine-specific absolute path in the tracked config.
+const generatedInstallerConfig = path.join(repo, 'src-tauri', '.rpa-installer.generated.conf.json');
+const renderedConfig = fs.readFileSync(installerConfig, 'utf8').replaceAll(
+  '__RPA_ASSETS_DIR__', assetsDir.replace(/\\/g, '/'),
+);
+fs.writeFileSync(generatedInstallerConfig, renderedConfig, 'utf-8');
+const cliArgs = [tauriCli, 'build', '--bundles', 'nsis', '--config', generatedInstallerConfig];
 if (selfSigned) cliArgs.push('--config', signConfigPath);
-run(process.execPath, cliArgs, { cwd: path.join(repo, 'src-tauri'), env });
-try { fs.unlinkSync(effectiveInstallerConfig); } catch { /* ignore */ }
+try {
+  run(process.execPath, cliArgs, { cwd: path.join(repo, 'src-tauri'), env });
+} finally {
+  try { fs.unlinkSync(generatedInstallerConfig); } catch { /* ignore */ }
+}
 if (selfSigned) {
   try { fs.unlinkSync(signConfigPath); } catch { /* 清理临时签名配置（已 gitignore，失败无所谓） */ }
 }

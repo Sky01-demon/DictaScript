@@ -9,7 +9,7 @@ takeover, emergency hotkey, local voice adapter (WAV → loopback ASR), cloud
 endpoint refusal, invalid-plan rejection, and audit-log hygiene.
 
 No cloud model or external network is used. Run with the project venv:
-  python desktop-agent/tests/e2e_local.py
+  <repo>\\src-python\\.venv\\Scripts\\python.exe <repo>\\desktop-agent\\tests\\e2e_local.py
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ except Exception as exc:  # pragma: no cover
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PY = sys.executable
-TMP_ROOT = Path(os.environ.get("AUDIT_MCP_TEST_ROOT") or tempfile.gettempdir()) / "dictascript-agent-e2e"
+TMP_ROOT = Path(os.environ.get("DESKTOP_AGENT_DATA") or (Path(tempfile.gettempdir()) / "dictascript-e2e"))
 TMP_ROOT.mkdir(parents=True, exist_ok=True)
 TMP = TMP_ROOT / f"e2e-{time.strftime('%Y%m%d-%H%M%S')}"
 TMP.mkdir(parents=True, exist_ok=True)

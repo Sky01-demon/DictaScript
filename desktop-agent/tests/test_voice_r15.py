@@ -171,7 +171,7 @@ class VoiceStopRaceTests(unittest.TestCase):
             api._recorder = SlowRec()
             api.state["voice_recording"] = True
             submitted = []
-            with mock.patch.object(api, "_voice_worker", side_effect=lambda p, d: submitted.append((p, d))):
+            with mock.patch.object(api, "_voice_worker", side_effect=lambda p, d, *, expected_generation: submitted.append((p, d, expected_generation))):
                 t = threading.Thread(target=api.voice_stop)
                 t.start()
                 self.assertTrue(entered.wait(2.0))
@@ -182,6 +182,7 @@ class VoiceStopRaceTests(unittest.TestCase):
             self.assertEqual(calls, ["stop"], "recorder.stop must only be called once")
             time.sleep(0.1)
             self.assertEqual(len(submitted), 1, submitted)
+            self.assertEqual(submitted[0][2], api._voice_generation)
 
     def test_no_speech_timeout_sets_auto_event_and_leaves_no_wav(self):
         try:
@@ -238,8 +239,10 @@ class VoiceStopRaceTests(unittest.TestCase):
 class UiWiringTests(unittest.TestCase):
     def test_html_contains_voice_model_selector_meter_and_new_icon(self):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        # The renderer mark is now an inline, scalable SVG; native window and
+        # shortcut icons still use the packaged ICO/PNG files below.
         for needle in ("voiceRouteSenseVoice", "micLevelFill", "vadLabel", "lastHeard",
-                       'url("data:image/png;base64,'):
+                       '<symbol id="tidalGlass"', '<use href="#tidalGlass"', 'id="voiceMark"'):
             self.assertIn(needle, html, needle)
         self.assertNotIn("run_id <code>", html)
         self.assertTrue((ROOT / "assets" / "voice-assistant.ico").is_file())

@@ -8,16 +8,13 @@ speakers so the mic hears it) and the real configured cloud ASR route:
     click mic → record from microphone → stop → qwen-audio-3.0-asr-flash →
     transcript "打开计算器。" → fast route → real calculator window appears
 
-Writes evidence JSON under the system temp directory (`dictascript-voice-real/voice-real-<timestamp>`).
-Run with the project venv (needs speakers + microphone). Set RPA_VOICE_TTS_WAV
-to the pre-generated test WAV, or place it at
-`<temp>/dictascript-voice-real/voice-open-calc.wav`:
-  python desktop-agent/tests/voice_real_e2e.py
+Writes evidence JSON under the OS temp directory (or DESKTOP_AGENT_DATA) / voice-real-<timestamp>.
+Run with the project venv (needs speakers + microphone):
+  <repo>\\src-python\\.venv\\Scripts\\python.exe <repo>\\desktop-agent\\tests\\voice_real_e2e.py
 """
 from __future__ import annotations
 
 import json
-import os
 import sys
 import tempfile
 import threading
@@ -36,10 +33,9 @@ import config  # noqa: E402
 from rpa_backend import windows as backend_windows  # type: ignore  # noqa: E402
 from webui import run_web_ui  # noqa: E402
 
-TMP_ROOT = Path(tempfile.gettempdir()) / "dictascript-voice-real"
-TMP = TMP_ROOT / f"voice-real-{time.strftime('%Y%m%d-%H%M%S')}"
+TMP = Path(tempfile.gettempdir()) / f"dictascript-voice-real-{time.strftime('%Y%m%d-%H%M%S')}"
 TMP.mkdir(parents=True, exist_ok=True)
-TTS = Path(os.environ.get("RPA_VOICE_TTS_WAV") or (TMP_ROOT / "voice-open-calc.wav"))   # SpeechSynthesizer "Microsoft Huihui Desktop": 打开计算器
+TTS = TMP / "voice-open-calc.wav"   # SpeechSynthesizer "Microsoft Huihui Desktop": 打开计算器
 fails: list[str] = []
 fired = threading.Event()
 

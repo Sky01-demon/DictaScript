@@ -338,11 +338,18 @@ class Scheduler:
 
     def remove(self, task_id: str) -> dict:
         with self.lock:
+            existing = self._find(task_id)
+            if existing is None:
+                return {"success": False, "error": "任务不存在"}
+            try:
+                directory = self._task_dir(task_id)
+            except ValueError:
+                return {"success": False, "error": "非法的任务标识，未删除任何文件"}
             self.next_fire.pop(str(task_id), None)
             self.retry_due.pop(str(task_id), None)
             self.tasks = [t for t in self.tasks if str(t.get("id")) != str(task_id)]
             try:
-                shutil.rmtree(self._task_dir(str(task_id)), ignore_errors=True)
+                shutil.rmtree(directory, ignore_errors=True)
             except Exception:
                 pass
             self.persist()
@@ -377,7 +384,14 @@ class Scheduler:
 
     # ---------- 日志归档 ----------
     def _task_dir(self, task_id: str) -> str:
-        return os.path.join(self.logs_root, str(task_id))
+        ident = str(task_id)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", ident):
+            raise ValueError("non-canonical task id")
+        root = os.path.abspath(self.logs_root)
+        target = os.path.abspath(os.path.join(root, ident))
+        if os.path.commonpath([root, target]) != root or target == root:
+            raise ValueError("task directory escapes log root")
+        return target
 
     def _index_path(self, task_id: str) -> str:
         return os.path.join(self._task_dir(task_id), "index.json")
@@ -666,11 +680,17 @@ class Scheduler:
         with self.lock:
             if str(task_id) in self.running:
                 return {"ok": False, "removed": 0, "error": "任务正在运行，等这次跑完再清日志"}
-            d = self._task_dir(task_id)
+            try:
+                d = self._task_dir(task_id)
+            except ValueError:
+                return {"ok": False, "removed": 0, "error": "非法的任务标识，未清理任何日志"}
             removed = 0
             for e in self._read_index(task_id):
                 try:
-                    os.remove(os.path.join(d, str(e.get("file"))))
+                    name = str(e.get("file") or "")
+                    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", name):
+                        continue
+                    os.remove(os.path.join(d, name))
                     removed += 1
                 except Exception:
                     pass

@@ -1,7 +1,7 @@
 __pycache__/
 *.pyc
 *.log
-# 本地审计/截图默认写在用户数据目录，不在仓库；若手动拷贝进来请勿提交：
+# 本地审计/截图默认写在用户目录 rpa-agent-data（可用 DESKTOP_AGENT_DATA 覆盖），不在仓库；若手动拷贝进来请勿提交：
 audit.jsonl
 screenshots/
 test-output/

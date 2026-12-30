@@ -21,6 +21,7 @@ import tkinter as tk  # noqa: E402
 from tkinter import filedialog  # noqa: E402
 
 from actions import _hotkey_down  # noqa: E402
+from app_icon import VOICE_NAME, set_app_identity  # noqa: E402
 from agent import DesktopAgent, RunHooks  # noqa: E402
 from config import LocalOnlyViolation  # noqa: E402
 from model_client import VoiceUnavailable, transcribe_wav  # noqa: E402
@@ -29,7 +30,7 @@ BG = "#151a21"
 BG2 = "#1f2732"
 FG = "#e8eef5"
 MUTED = "#93a4b8"
-ACCENT = "#2f9e6f"
+ACCENT = "#5264bd"
 WARN = "#d29922"
 ERR = "#f85149"
 FONT = ("Microsoft YaHei UI", 10)
@@ -101,7 +102,7 @@ class DesktopAgentUI:
     # ---- layout ------------------------------------------------------------
     def _build(self) -> None:
         r = self.root
-        r.title("Free-RPA 桌面助手（仅本地）")
+        r.title(VOICE_NAME)
         r.configure(bg=BG)
         r.resizable(False, False)
         try:
@@ -114,15 +115,15 @@ class DesktopAgentUI:
 
         head = tk.Frame(r, bg=BG)
         head.pack(fill="x", padx=14, pady=(10, 2))
-        tk.Label(head, text="Free-RPA 本地桌面助手", bg=BG, fg=FG, font=("Microsoft YaHei UI", 12, "bold")).pack(side="left")
+        tk.Label(head, text=VOICE_NAME, bg=BG, fg=FG, font=("Microsoft YaHei UI", 12, "bold")).pack(side="left")
         tk.Label(head, text="  仅本机：截图/指令不出此电脑 · 模型只连 127.0.0.1 · 默认确认", bg=BG, fg=MUTED, font=FONT_SMALL).pack(side="left")
 
         row = tk.Frame(r, bg=BG)
         row.pack(fill="x", padx=14, pady=(6, 2))
         self.entry = tk.Entry(row, bg="#0d1117", fg=FG, insertbackground=FG, relief="flat", font=FONT,
-                              highlightthickness=1, highlightbackground="#334155", highlightcolor="#2f9e6f")
+                              highlightthickness=1, highlightbackground="#334155", highlightcolor="#9db4ff")
         self.entry.pack(side="left", fill="x", expand=True, ipady=7)
-        tk.Button(row, text="发送", command=self._send, bg=ACCENT, fg="white", activebackground="#38b27f", relief="flat",
+        tk.Button(row, text="发送", command=self._send, bg=ACCENT, fg="white", activebackground="#697bd0", relief="flat",
                   font=FONT, padx=14, cursor="hand2").pack(side="left", padx=(8, 0))
         tk.Button(row, text="语音 WAV", command=self._voice_clicked, bg=BG2, fg=FG, activebackground="#2b3644", relief="flat",
                   font=FONT, padx=10, cursor="hand2").pack(side="left", padx=(6, 0))
@@ -141,14 +142,14 @@ class DesktopAgentUI:
         self.confirm_plan.pack(fill="x", padx=10, pady=(0, 3))
         btns = tk.Frame(self.confirm_frame, bg=BG2)
         btns.pack(fill="x", padx=10, pady=(0, 7))
-        tk.Button(btns, text="执行 (Enter)", command=self._approve, bg=ACCENT, fg="white", activebackground="#38b27f",
+        tk.Button(btns, text="执行 (Enter)", command=self._approve, bg=ACCENT, fg="white", activebackground="#697bd0",
                   relief="flat", font=FONT, padx=14, cursor="hand2").pack(side="left")
         tk.Button(btns, text="取消 (Esc)", command=self._reject, bg="#39424f", fg=FG, activebackground="#4c5868",
                   relief="flat", font=FONT, padx=14, cursor="hand2").pack(side="left", padx=(8, 0))
         tk.Label(btns, text="  预览 ≠ 已执行；确认后才会操作电脑", bg=BG2, fg=WARN, font=FONT_SMALL).pack(side="left", padx=(8, 0))
 
         self.result_var = tk.StringVar(value="")
-        self.result_label = tk.Label(r, textvariable=self.result_var, bg=BG, fg="#b9e6cf", font=FONT_SMALL, anchor="w", justify="left", wraplength=840)
+        self.result_label = tk.Label(r, textvariable=self.result_var, bg=BG, fg="#ced6ff", font=FONT_SMALL, anchor="w", justify="left", wraplength=840)
         self.result_label.pack(fill="x", padx=14, pady=(2, 8))
 
     def _layout(self, height: int) -> None:
@@ -198,7 +199,7 @@ class DesktopAgentUI:
     # ---- UI state helpers (main thread) -----------------------------------
     def _set_status(self, text: str, kind: str = "info") -> None:
         self.status_var.set(text)
-        color = {"error": ERR, "cancelled": WARN, "waiting": WARN, "ok": "#8ee0b5", "executing": "#8cc8ff", "thinking": "#8cc8ff"}.get(kind, MUTED)
+        color = {"error": ERR, "cancelled": WARN, "waiting": WARN, "ok": "#b7aeff", "executing": "#8cc8ff", "thinking": "#8cc8ff"}.get(kind, MUTED)
         self.status_label.configure(fg=color)
 
     def _set_plan_preview(self, payload: dict[str, Any]) -> None:
@@ -398,6 +399,7 @@ class DesktopAgentUI:
 
 
 def run_ui(cfg: dict[str, Any]) -> int:
+    set_app_identity()
     root = tk.Tk()
     DesktopAgentUI(root, cfg)
     root.mainloop()

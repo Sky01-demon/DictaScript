@@ -1,4 +1,5 @@
 import { ExecutionContext } from './activity-router';
+import { MouseReleaseError } from '../../utils/desktop-drag';
 import { parseForCount, parseWaitMs } from '../../utils/flow-params';
 
 type RegisterFn = (type: string, fn: (ctx: ExecutionContext) => Promise<any>) => void;
@@ -172,6 +173,7 @@ export function registerFlowExecutors(register: RegisterFn) {
       ctx.log('success', `✅ 子流程执行完成`);
       return { success: true, result: mapped };
     } catch (err: any) {
+      if (err instanceof MouseReleaseError) throw err; // 不能降级为普通失败让父流程继续输入
       ctx.log('error', `❌ 子流程执行失败: ${err.message}`);
       return { success: false, error: err.message };
     } finally {

@@ -1,4 +1,5 @@
 import { ExecutionContext } from './activity-router';
+import { isDragPoint, prepareDesktopDrag } from '../../utils/desktop-drag';
 import { loadPixels, matchTemplate } from '../../utils/image-search';
 import { captureScreen } from './image-executor';
 
@@ -86,6 +87,37 @@ export function registerDesktopExecutors(register: RegisterFn) {
     } catch (err: any) {
       ctx.log('error', `❌ 鼠标移动失败: ${err.message}`);
       return { success: false, error: err.message };
+    }
+  });
+
+  register('desktop.mouseDrag', async (ctx) => {
+    const drag = prepareDesktopDrag(ctx.config);
+    const fail = (error: string, to = drag.to) => {
+      ctx.log('error', `❌ 鼠标拖拽失败: ${error}`);
+      return { success: false, error, to };
+    };
+    if (!drag.success) return fail(drag.error);
+    const api = getApi();
+    if (!api?.desktopDrag) return fail('当前环境不支持鼠标拖拽，请使用 Tauri 桌面版');
+    const { x, y, x2, y2, button, durationMs, holdMs, points } = drag.options;
+    try {
+      ctx.log('info', `✋ 鼠标拖拽: (${x}, ${y}) → (${x2}, ${y2}) ${button} ${durationMs}ms hold=${holdMs}ms${points ? ' points=' + points.length : ''}`);
+      const res = await api.desktopDrag(drag.options);
+      const to = isDragPoint(res?.to) ? res.to : drag.to;
+      if (res?.released === false) {
+        const reason = res.error || res.detail;
+        const message = res.down_sent === false
+          ? '鼠标定位或按下操作被拒绝，拖拽未开始，流程已停止。请检查目标窗口和操作权限。'
+          : '鼠标按键可能未松开，已中止流程。请检查并手动松开鼠标按键，确认安全后再重试。';
+        return { ...fail(reason ? `${message}（${reason}）` : message, to), released: false };
+      }
+      if (res?.success !== true || res.stopped === true) {
+        return fail(res?.error || res?.detail || (res?.stopped ? '拖拽已停止' : '未收到有效的拖拽成功回执'), to);
+      }
+      ctx.log('success', `✅ 已拖拽 (${x}, ${y}) → (${to[0]}, ${to[1]})`);
+      return { success: true, result: res, to };
+    } catch (err: any) {
+      return fail(String(err?.message || err || '桌面通道调用失败'));
     }
   });
 

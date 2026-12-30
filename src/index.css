@@ -431,12 +431,21 @@ body,
   color: var(--text-1);
 }
 
-/* 流程名：点一下就能改 */
+/* 长流程名和重命名输入框先让出空间，右侧窗口按钮不参与压缩。 */
+.tb-flow {
+  min-width: 60px;
+  max-width: 240px;
+}
+
+.tb-window-controls {
+  flex: none;
+}
+
 .flow-name {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 240px;
+  max-width: 100%;
   height: 30px;
   padding: 0 8px;
   border-radius: var(--radius-sm);
@@ -535,20 +544,24 @@ body,
   color: #fff;
 }
 
-/* 窗口最小宽度是 1100px；在这个临界宽度原工具栏右侧窗口按钮会被裁掉。
-   只折叠低优先级文字（品牌名 / 浏览器拾取 / AI 助手）并收紧间距，按钮本身和 tooltip 不动。 */
+/* 先收起品牌名；到 1280px 再折叠可选文字，保留麦克风、中文无障碍名和提示。 */
+@media (max-width: 1400px) {
+  .brand__name {
+    display: none;
+  }
+}
+
 @media (max-width: 1280px) {
   .app-toolbar {
     gap: 6px;
     padding-left: 8px;
   }
 
-  .brand__name {
-    display: none;
+  .tb-flow {
+    max-width: 170px;
   }
 
   .flow-name {
-    max-width: 170px;
     font-size: 13px;
   }
 
@@ -556,7 +569,7 @@ body,
     padding: 0 3px;
   }
 
-  .tb-label-optional {
+  .tb-group .ant-btn .tb-label-optional {
     display: none;
   }
 

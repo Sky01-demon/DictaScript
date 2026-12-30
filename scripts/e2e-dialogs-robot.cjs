@@ -15,11 +15,11 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 
-// 统一入口：FREE_RPA_EXE 指定 → 用它；否则用仓库构建（见 e2e-common.cjs）
+// 统一入口：FREE_RPA_EXE 指定 → 用它；否则挑「仓库构建 / D 盘部署」里更新的那份（见 e2e-common.cjs）
 const EXE = require('./e2e-common.cjs').resolveExe();
 const PORT = 9421;
-// 导出目标：放在安装目录上一级（同盘，硬链接路径）
-const EXPORT_PARENT = process.env.FREE_RPA_EXPORT_DIR || path.resolve(path.dirname(EXE), '..', 'dictascript-e2e-export');
+// 导出目标：与安装目录同盘（硬链接路径）；验证完由脚本清掉
+const EXPORT_PARENT = process.env.FREE_RPA_EXPORT_DIR || path.join(os.tmpdir(), 'dictascript-e2e-export');
 const ROBOT_NAME = 'E2E对话框机器人';
 
 let passed = 0, failed = 0;

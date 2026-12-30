@@ -7,7 +7,7 @@
  * read back → condition → log.  Proves the flow layer can be built without any
  * public-internet dependency for a no-internet / intranet environment.
  *
- * Evidence: system temp directory, intranet-workflow-<timestamp>/
+ * Evidence: <FREE_RPA_EVIDENCE_DIR or OS temp>/intranet-workflow-<timestamp>\
  */
 import http from 'node:http';
 import os from 'node:os';

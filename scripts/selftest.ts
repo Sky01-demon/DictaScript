@@ -3,6 +3,8 @@
  * 运行：npm run selftest
  */
 import { WorkflowEngine } from '../src/engines/execution-engine';
+import { installTauriBridge } from '../src/tauri/bridge';
+import { createVoiceAssistantLauncher } from '../src/utils/voice-assistant';
 import { registerExecutor, executeActivity, ExecutionContext } from '../src/engines/executors/activity-router';
 import { validateFlow } from '../src/utils/flow-validator';
 import { runE2E } from './e2e-flows';
@@ -170,7 +172,7 @@ async function main() {
     check('错误写入 _error 变量', typeof r.vars._error === 'string' && r.vars._error.includes('爆炸'), JSON.stringify(r.vars._error));
   }
 
-  console.log('\n[6b] 执行引擎边界回归 · WorkBuddy 2026-12-23 r1');
+  console.log('\n[6b] 执行引擎边界回归 · 2026-12-23 r1');
   {
     // F1：显式 0 次不再被 `0 || 10` 偷换成 10 次
     const r0 = await runEngine(
@@ -295,7 +297,7 @@ async function main() {
         .every(s => toolbarSrc.includes(`aria-label="${s}"`)),
       '仍有图标按钮用图标名作 accessible name');
     const paletteSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ActivityPalette/DraggableActivity.tsx'), 'utf-8');
-    check('组件库 128 个加号按组件名命名（不再全是 plus）',
+    check('组件库 129 个加号按组件名命名（不再全是 plus）',
       paletteSrc.includes('aria-label={`添加「${activity.label}」到流程末尾`}'));
   }
 
@@ -779,14 +781,141 @@ async function testComponents() {
   await testPickBridge();
   await testActivePageFromMain();
   await testExtensionProfile();
-  {
-    const aiModalSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'AI', 'AiAssistantModal.tsx'), 'utf-8');
-    const tauriBridgeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'tauri', 'bridge.ts'), 'utf-8');
-    check('AI 助手面板有语音操作屏幕 / 录制脚本入口（从 exe_dir/voice-assistant 启动，缺失时有清晰提示）',
-      aiModalSrc.includes('launchVoiceAssistant') && aiModalSrc.includes('voice-assistant') &&
-      aiModalSrc.includes('Free-RPA-Voice-Assistant.exe') && aiModalSrc.includes('未找到随包的语音助手') &&
-      tauriBridgeSrc.includes("paths: () => native('app_paths')"));
+  await testDesktopBridge();
   }
+}
+
+async function testDesktopBridge() {
+  console.log('\n[63] Tauri 语音入口和鼠标拖拽（真实桥接代码，模拟 invoke，不启动程序或注入输入）');
+  const toolbar = fs.readFileSync('src/components/Layout/Toolbar.tsx', 'utf8');
+  const modal = fs.readFileSync('src/components/AI/AiAssistantModal.tsx', 'utf8');
+  check('顶栏有 Tauri 专属麦克风、中文名和窄窗可折叠标签',
+    /tauri && \(\s*<Tooltip title="语音助手/.test(toolbar) && toolbar.includes('icon={<AudioOutlined />}') &&
+    toolbar.includes('aria-label="语音助手"') && toolbar.includes('className="tb-label-optional">语音助手'));
+  check('原 AI 面板与顶栏共用启动动作和忙状态', modal.includes('语音操作屏幕 / 录制脚本') &&
+    toolbar.includes('launchVoiceAssistant={launchVoiceAssistant}') && [toolbar, modal].every(src =>
+      src.includes('onClick={launchVoiceAssistant}') && src.includes('loading={voiceLaunching}')));
+
+  const g: any = globalThis;
+  const calls: { cmd: string; args: any }[] = [];
+  const exeDir = 'C:\\应用 目录';
+  let paths: any = { exeDir };
+  let hasFile = true;
+  let receipt: any = { success: true, pid: 42 };
+  let dragReply: any = { success: true };
+  let subFlow: any;
+  g.window = { __TAURI__: { core: { invoke: async (name: string, args: any, opts: any) => {
+    const cmd = opts?.headers?.['x-py-cmd'] || name;
+    calls.push({ cmd, args });
+    if (cmd === 'app_paths') return paths;
+    if (cmd === 'fs.exists') return { exists: hasFile, isFile: hasFile };
+    if (cmd === 'process.start') return receipt;
+    if (cmd === 'desktop.drag') return dragReply;
+    if (cmd === 'fs.readFile') return JSON.stringify(subFlow);
+    throw new Error(`不应调用 ${cmd}`);
+  } } } };
+  try {
+    installTauriBridge();
+    const launch = createVoiceAssistantLauncher();
+    const first = launch();
+    const concurrent = launch();
+    await first;
+    const repeated = launch();
+    await Promise.all([concurrent, repeated]);
+    const exe = `${exeDir}\\voice-assistant\\DictaScript 语音助手.exe`;
+    check('快速双击与并发启动仅请求一次 --ui，不开始录音', !!first && !concurrent && !repeated &&
+      calls.map(c => c.cmd).join(',') === 'app_paths,fs.exists,process.start' && calls[1].args.path === exe &&
+      calls[2].args.filePath === exe && calls[2].args.workDir === exeDir && calls[2].args.args === '--ui');
+    const launchError = async () => {
+      try { await createVoiceAssistantLauncher()(); return ''; }
+      catch (e: any) { return String(e.message); }
+    };
+    receipt = { success: true, pid: 42, exitCode: 0 };
+    check('唤起已有浮窗后正常退出不误报失败', !(await launchError()));
+    for (receipt of [null, {}, { success: false, error: '拒绝启动' }, { success: true, pid: null },
+      { success: true, pid: 0 }, { success: true, pid: 42, exitCode: 2 }]) {
+      check(`启动回执异常时明确报错 ${JSON.stringify(receipt)}`, !!(await launchError()));
+    }
+    calls.length = 0;
+    hasFile = false;
+    check('缺助手时给出安装与开发模式指引，不启动进程', /未找到随包的语音助手.*重新安装.*启动DictaScript语音助手.cmd/.test(await launchError()) &&
+      !calls.some(c => c.cmd === 'process.start'));
+    paths = {};
+    calls.length = 0;
+    check('缺少 exeDir 不在工作目录猜路径', /主程序目录/.test(await launchError()) && calls.length === 1);
+
+    const base = { x: -1919, y: 0, x2: 0, y2: -80, holdMs: 0 };
+    const drag = (patch = {}) => callExecutor('desktop.mouseDrag', { ...base, ...patch });
+    const api = g.window.electronAPI;
+    const bridgeDrag = api.desktopDrag;
+    let attempts = 0;
+    api.desktopDrag = (opts: any) => { attempts++; return bridgeDrag(opts); };
+    calls.length = 0;
+    for (const points of ['bad json', '{}', 'null', null, false, [], '[]', [[0]], [[0, 1, 2]], [[0, '3']],
+      [[false, 2]], [[1, null]], [[1, NaN]], '[[1,1e999]]', [[2, 3], null], Array(1), Array(401).fill([0, 0])]) {
+      const { result, logs } = await drag({ points });
+      const direct = await bridgeDrag({ ...base, points });
+      check(`非法路径在两层都拒绝，不改走直线：${JSON.stringify(points).slice(0, 30)}`,
+        [result, direct].every(r => r.success === false && r.error.includes('points') && JSON.stringify(r.to) === '[0,-80]') &&
+        logs.some(l => l.startsWith('[error]')) && attempts === 0 && calls.length === 0);
+    }
+    for (const patch of [{ x: null }, { x: '  ' }, { y: false }, { y: Infinity }, { x2: undefined }, { y2: 'abc' }, { x2: NaN }]) {
+      const { result } = await drag(patch);
+      const direct = await bridgeDrag({ ...base, ...patch });
+      check(`坏坐标不转 0：${Object.keys(patch)[0]}=${Object.values(patch)[0]}`,
+        [result, direct].every(r => r.success === false && r.error.includes('坐标') && Array.isArray(r.to)) &&
+        attempts === 0 && calls.length === 0);
+    }
+    const straight = await drag({ points: '   ', duration: 0 });
+    check('路径留空才走直线，保留零、负数及声明的 to', straight.result.success === true &&
+      JSON.stringify(straight.result.to) === '[0,-80]' && calls[0]?.cmd === 'desktop.drag' &&
+      calls[0].args.x1 === -1919 && calls[0].args.y1 === 0 && calls[0].args.holdMs === 0 &&
+      calls[0].args.durationMs === 50 && !('points' in calls[0].args));
+    const points = [[-1500, 0], [0, -80]];
+    const line = await drag({ points: JSON.stringify(points), button: 'right', duration: 20000 });
+    check('合法 JSON 折线路径透传物理坐标和按键', line.result.success && calls[1]?.args.button === 'right' &&
+      calls[1].args.durationMs === 15000 && JSON.stringify(calls[1].args.points) === JSON.stringify(points));
+    const full = await drag({ points: Array(400).fill([0, -80]) });
+    check('数组恰好 400 点可执行，不截断', full.result.success && calls[2]?.args.points.length === 400);
+    dragReply = { success: false, detail: '拖动失败', to: [-10, 0] };
+    const bad = await drag();
+    check('后端失败保留原因与实际停点', !bad.result.success && bad.result.error === '拖动失败' && JSON.stringify(bad.result.to) === '[-10,0]');
+    dragReply = undefined;
+    const missing = await drag();
+    check('缺少拖动回执不算成功', missing.result.success === false && !!missing.result.error && missing.result.to[1] === -80);
+
+    for (const success of [true, false]) {
+      dragReply = { success, released: false, to: [0, -10], error: 'mouse_up failed' };
+      const { result } = await drag();
+      check(`松键失败优先于 success=${success}，提示手动松键`, result.success === false && result.released === false &&
+        result.error.includes('手动松开') && result.to[1] === -10);
+    }
+    const next = node('next', 'desktop.keyboard', { text: '不能输入' });
+    const chain = [edge('s', 'drag'), edge('drag', 'next')];
+    dragReply = { success: true, released: false };
+    for (const failOnError of [false, true]) {
+      const nodes = [node('s', 'start'), node('drag', 'desktop.mouseDrag', { ...base, failOnError }), next];
+      const run = await runEngine(nodes, chain);
+      check(`松键失败强制终止主流程（failOnError=${failOnError}）`, run.error?.message.includes('手动松开') &&
+        run.order.join(',') === 's,drag' && run.nodeErrors.includes('drag'));
+      subFlow = { nodes, edges: chain };
+    }
+    calls.length = 0;
+    const nested = await runEngine([
+      node('s', 'start'), node('try', 'flow.try'), node('retry', 'flow.retry', { times: 2, interval: 0 }),
+      node('sub', 'flow.subprocess', { file: 'fixture.json' }), next,
+    ], [edge('s', 'try'), edge('try', 'retry', 'try'), edge('retry', 'sub', 'try'),
+      edge('retry', 'next', 'catch'), edge('retry', 'next', 'done'), edge('try', 'next', 'catch'),
+      edge('try', 'next', 'finally'), edge('try', 'next', 'done')]);
+    check('子流程松键失败穿透重试与异常块，不进 catch/finally/done 或下游输入',
+      nested.error?.message.includes('手动松开') && nested.order.join(',') === 's,try,retry,sub' &&
+      calls.map(c => c.cmd).join(',') === 'fs.readFile,desktop.drag');
+    dragReply = { success: false, released: false, down_sent: false };
+    const rejected = await runEngine([node('s', 'start'), node('drag', 'desktop.mouseDrag', base), next], chain);
+    check('定位或按下被拒也停流程，不误报按键卡住', rejected.order.join(',') === 's,drag' &&
+      rejected.error?.message.includes('拖拽未开始') && !rejected.error.message.includes('手动松开'));
+  } finally {
+    delete g.window;
   }
 }
 
@@ -3035,7 +3164,7 @@ async function testComponentFixes() {
     {
       const defs: any[] = ['flow.forEach', 'flow.break', 'flow.continue', 'flow.retry', 'flow.throw'].map(t => getActivityByType(t));
       check('五个流程控制组件都已注册到面板', defs.every(d => !!d), JSON.stringify(defs.map(d => d?.label)));
-      check('组件总数 128（含新增的 browser.closePopups）', allActivities.length === 128, String(allActivities.length));
+check('组件总数 129（含新增的 desktop.mouseDrag）', allActivities.length === 129, String(allActivities.length));
       {
         const nextTypes = ['uia.click', 'uia.setValue', 'uia.getText', 'uia.wait', 'uia.exists', 'uia.pattern', 'uia.getAttribute', 'window.control', 'ai.chat'];
         const nextDefs = nextTypes.map(t => getActivityByType(t));
@@ -3416,6 +3545,9 @@ async function testComponentFixes() {
         try { require('child_process').execFileSync('taskkill', ['/IM', 'free-rpa-no-such-process.exe'], { stdio: 'ignore' }); } catch (e: any) { killErr = e; }
         check('taskkill 按名字能解析（e2e-common 补了 System32，清理残留实例不会静默失效）', killErr?.code !== 'ENOENT', String(killErr?.code || killErr?.status || 'ok'));
       }
+      check('没有任何套件还写死 D 盘绝对路径（那是「测到旧构建还全绿」的源头）',
+        suiteSrc.every((s) => !/D:\//.test(s.src)),
+        suiteSrc.filter((s) => /D:\//.test(s.src)).map((s) => s.n).join(','));
       const exitOk = (src: string) => !/process\.exit\(0\)/.test(src) && !/process\.exitCode\s*=\s*0\b/.test(src)
         && (/failed \? 1 : 0/.test(src) || /failed === 0 \? 0 : 1/.test(src) || /exitCode = code/.test(src));
       const badExit = suiteSrc.filter((s) => !exitOk(s.src));
@@ -3447,15 +3579,8 @@ async function testComponentFixes() {
           e2eCommon.chooseFreshest([oldExe, newExe]) === newExe && e2eCommon.chooseFreshest([newExe, oldExe]) === newExe);
         check('两份都不存在 → 返回 null（由调用方报错，不静默跑空）',
           e2eCommon.chooseFreshest([path.join(dir, 'nope', 'Free-RPA.exe')]) === null);
-        const savedExeEnv = process.env.FREE_RPA_EXE;
-        process.env.FREE_RPA_EXE = newExe;
-        try {
-          const picked = e2eCommon.resolveExe(() => {});
-          check('FREE_RPA_EXE 指定的打包版能被解析并存在', picked === newExe && fs.existsSync(picked), picked);
-        } finally {
-          if (savedExeEnv === undefined) delete process.env.FREE_RPA_EXE;
-          else process.env.FREE_RPA_EXE = savedExeEnv;
-        }
+        const picked = e2eCommon.resolveExe(() => {});
+        check('默认解析出的打包版真实存在（解析不到会明确报错）', !!picked && fs.existsSync(picked), picked);
       } finally {
         await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
       }

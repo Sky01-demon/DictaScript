@@ -10,6 +10,7 @@
  * 在 Electron 或纯浏览器预览里调用 installTauriBridge() 是空操作。
  */
 import { isTauriRuntime } from '../utils/runtime';
+import { prepareDesktopDrag } from '../utils/desktop-drag';
 
 let installed = false;
 let seq = 0;
@@ -260,6 +261,17 @@ export function installTauriBridge(): void {
       clickCount: Math.max(1, Number(opts?.clickCount) || 1),
       duration: Math.max(0, Number(opts?.duration) || 0),
     }),
+    desktopDrag: async (opts: any) => {
+      const drag = prepareDesktopDrag({
+        ...opts,
+        x: opts?.x1 === undefined ? opts?.x : opts.x1,
+        y: opts?.y1 === undefined ? opts?.y : opts.y1,
+        duration: opts?.durationMs ?? opts?.duration,
+      });
+      if (!drag.success) return drag;
+      const { x, y, ...rest } = drag.options;
+      return py('desktop.drag', { x1: x, y1: y, ...rest });
+    },
     desktopKeys: (text: string) => py('desktop.keys', { text: String(text ?? '') }),
     desktopHotkey: (keys: string) => py('desktop.hotkey', { keys: String(keys ?? '') }),
     desktopScroll: (opts: any) => py('desktop.scroll', { x: Number(opts?.x) || 0, y: Number(opts?.y) || 0, direction: opts?.direction || 'down', amount: Number(opts?.amount) || 3 }),
