@@ -731,6 +731,9 @@ export class WorkflowEngine {
     this.pauseAnnounced = false;
     this.pauseResolve?.();
     this.pauseResolve = null;
+    // 断点/单步停住的是 waitForStep 的 stepResolve（并非 pause() 的 pauseResolve），继续时必须一并解开
+    this.stepResolve?.();
+    this.stepResolve = null;
   }
 
   private waitWhilePaused(options: EngineOptions): Promise<void> {

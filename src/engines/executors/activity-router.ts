@@ -47,9 +47,10 @@ export async function executeActivity(ctx: ExecutionContext): Promise<any> {
   if (executor) {
     return await executor(ctx);
   }
-  // Fallback: log that no executor exists
-  ctx.log('warn', `⚠️ 组件 "${ctx.activityType}" 暂无执行器，跳过`);
-  return null;
+  // 未注册的组件类型必须返回失败对象，不能返回 null 让 failOnError 与上层把跳过当成功
+  const error = `组件 "${ctx.activityType}" 暂无执行器`;
+  ctx.log('error', `❌ ${error}，本次调用按失败处理`);
+  return { success: false, error };
 }
 
 // Register all executors
