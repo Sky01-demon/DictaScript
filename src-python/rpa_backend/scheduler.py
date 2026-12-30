@@ -201,8 +201,8 @@ class Scheduler:
         app_version: str = "0.9.0",
         notify_enabled: bool = True,
     ):
-        appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-        base = os.path.join(appdata, "free-rpa")
+        from .platform_utils import get_app_data_dir
+        base = get_app_data_dir()
         self.store_file = store_path or os.path.join(base, "schedules.json")
         self.logs_root = logs_root or os.path.join(base, "schedule-logs")
         self.app_version = app_version

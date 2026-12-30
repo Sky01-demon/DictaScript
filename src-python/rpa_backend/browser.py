@@ -103,18 +103,36 @@ def _patch_playwright_driver() -> None:
 
 
 def _system_browsers() -> dict[str, str]:
-    """按常见安装路径找系统 Edge / Chrome。"""
+    """按常见安装路径找系统 Edge / Chrome（支持 Windows 与 macOS）。"""
+    import shutil as _shutil
+    from .platform_utils import IS_MACOS, IS_WINDOWS
     found: dict[str, str] = {}
-    edge_paths = [
-        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Microsoft\Edge\Application\msedge.exe",
-        os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Microsoft\Edge\Application\msedge.exe",
-        os.environ.get("LOCALAPPDATA", "") + r"\Microsoft\Edge\Application\msedge.exe",
-    ]
-    chrome_paths = [
-        os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Google\Chrome\Application\chrome.exe",
-        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Google\Chrome\Application\chrome.exe",
-        os.environ.get("LOCALAPPDATA", "") + r"\Google\Chrome\Application\chrome.exe",
-    ]
+    if IS_WINDOWS:
+        edge_paths = [
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Microsoft\Edge\Application\msedge.exe",
+            os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Microsoft\Edge\Application\msedge.exe",
+            os.environ.get("LOCALAPPDATA", "") + r"\Microsoft\Edge\Application\msedge.exe",
+        ]
+        chrome_paths = [
+            os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Google\Chrome\Application\chrome.exe",
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Google\Chrome\Application\chrome.exe",
+            os.environ.get("LOCALAPPDATA", "") + r"\Google\Chrome\Application\chrome.exe",
+        ]
+    elif IS_MACOS:
+        home = os.path.expanduser("~")
+        edge_paths = [
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            os.path.join(home, "Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
+        ]
+        chrome_paths = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            os.path.join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            os.path.join(home, "Applications", "Chromium.app", "Contents", "MacOS", "Chromium"),
+        ]
+    else:
+        edge_paths = [p for p in (_shutil.which("microsoft-edge"), _shutil.which("microsoft-edge-stable")) if p]
+        chrome_paths = [p for p in (_shutil.which("google-chrome"), _shutil.which("chromium"), _shutil.which("chromium-browser")) if p]
     for p in edge_paths:
         if p and os.path.isfile(p):
             found["edge"] = p
@@ -128,10 +146,18 @@ def _system_browsers() -> dict[str, str]:
 
 def _cached_chromium() -> str:
     """Playwright 缓存里的 Chromium（Node 版 Playwright 可能已下载过，直接复用）。"""
+    from .platform_utils import IS_MACOS, get_local_data_root
     roots = []
-    local = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    local = get_local_data_root()
     roots += [os.path.join(local, "ms-playwright"), os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright")]
-    pats = ["chromium-*/chrome-win64/chrome.exe", "chromium-*/chrome-win/chrome.exe", "chromium-*/chrome-linux/chrome"]
+    if IS_MACOS:
+        roots.append(os.path.join(os.path.expanduser("~"), "Library", "Caches", "ms-playwright"))
+    pats = [
+        "chromium-*/chrome-win64/chrome.exe",
+        "chromium-*/chrome-win/chrome.exe",
+        "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium",
+        "chromium-*/chrome-linux/chrome",
+    ]
     hits: list[str] = []
     for root in roots:
         for pat in pats:
@@ -149,8 +175,8 @@ def _profile_root() -> str:
     override = os.environ.get("RPA_PICKER_PROFILE_ROOT", "").strip()
     if override:
         return override
-    appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-    return os.path.join(appdata, "free-rpa")
+    from .platform_utils import get_app_data_dir
+    return get_app_data_dir()
 
 
 def _picker_profile_dir(kind: str) -> str:

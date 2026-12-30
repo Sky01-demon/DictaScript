@@ -132,7 +132,27 @@ def _move_to_recycle_bin(path: str) -> tuple[bool, str]:
     会弹系统对话框，所以静默 + 不确认。调用失败就返回错误，调用方不得偷偷改成永久删除。
     """
     if os.name != "nt":
-        return False, "回收站仅支持 Windows；当前系统不能安全地执行该删除"
+        import time as _time
+        from .platform_utils import IS_MACOS, escape_applescript_string, run_osascript
+        if IS_MACOS:
+            abs_target = os.path.abspath(path)
+            escaped = escape_applescript_string(abs_target)
+            rc, _, err = run_osascript(f'tell application "Finder" to delete POSIX file "{escaped}"', timeout=15)
+            if rc == 0 and not os.path.exists(abs_target):
+                return True, ""
+            try:
+                trash_dir = os.path.join(os.path.expanduser("~"), ".Trash")
+                os.makedirs(trash_dir, exist_ok=True)
+                base_name = os.path.basename(abs_target.rstrip(os.sep))
+                dest = os.path.join(trash_dir, base_name)
+                if os.path.exists(dest):
+                    stem, ext = os.path.splitext(base_name)
+                    dest = os.path.join(trash_dir, f"{stem}_{int(_time.time())}{ext}")
+                shutil.move(abs_target, dest)
+                return True, ""
+            except Exception as exc:  # noqa: BLE001
+                return False, f"移入 macOS 废纸篓失败：{exc or err}"
+        return False, "回收站仅支持 Windows 与 macOS；当前系统不能安全地执行该删除"
     try:
         from ctypes import wintypes
 

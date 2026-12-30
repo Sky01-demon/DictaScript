@@ -334,6 +334,26 @@ def word_to_pdf(file_path: str = "", out_path: str = "") -> dict:
         out_before = os.path.getmtime(out)
     except Exception:
         out_before = -1.0
+    from .platform_utils import IS_WINDOWS, subprocess_win_kwargs, unsupported_platform_message
+    if not IS_WINDOWS:
+        soffice = shutil.which("soffice") or shutil.which("libreoffice")
+        if not soffice and os.path.isfile("/Applications/LibreOffice.app/Contents/MacOS/soffice"):
+            soffice = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+        if soffice:
+            try:
+                proc = subprocess.run(
+                    [soffice, "--headless", "--convert-to", "pdf", "--outdir", parent or os.path.dirname(src), src],
+                    capture_output=True,
+                    timeout=60,
+                )
+                generated_pdf = os.path.join(parent or os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + ".pdf")
+                if proc.returncode == 0 and os.path.isfile(generated_pdf):
+                    if os.path.abspath(generated_pdf) != os.path.abspath(out):
+                        shutil.move(generated_pdf, out)
+                    return {"success": True, "path": out}
+            except Exception as exc:  # noqa: BLE001
+                raise OfficeError("word_to_pdf_failed", f"LibreOffice Word 转 PDF 失败：{exc}")
+        raise OfficeError("unsupported_platform", unsupported_platform_message("Word COM 转 PDF（在 macOS 上可安装 LibreOffice 自动支持）"))
     script = _word_to_pdf_script(src, out)
     ps = _ps_exe()
     try:
@@ -341,7 +361,7 @@ def word_to_pdf(file_path: str = "", out_path: str = "") -> dict:
             [ps, "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
             timeout=60,
-            creationflags=CREATE_NO_WINDOW,
+            **subprocess_win_kwargs(),
         )
     except subprocess.TimeoutExpired:
         raise OfficeError("word_to_pdf_failed", "Word 转 PDF 超时（60s）：文档可能太大或 Word 弹了对话框")

@@ -96,10 +96,16 @@ def _browser_executable() -> str:
     except Exception:
         pass
     hits = []
-    local = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    for root in (os.path.join(local, "ms-playwright"), os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright")):
+    from .platform_utils import IS_MACOS, get_local_data_root
+    local = get_local_data_root()
+    roots = [os.path.join(local, "ms-playwright"), os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright")]
+    if IS_MACOS:
+        roots.append(os.path.join(os.path.expanduser("~"), "Library", "Caches", "ms-playwright"))
+    for root in roots:
         hits += glob.glob(os.path.join(root, "chromium-*", "chrome-win64", "chrome.exe"))
         hits += glob.glob(os.path.join(root, "chromium-*", "chrome-win", "chrome.exe"))
+        if IS_MACOS:
+            hits += glob.glob(os.path.join(root, "chromium-*", "chrome-mac*", "Chromium.app", "Contents", "MacOS", "Chromium"))
     hits.sort(reverse=True)
     return hits[0] if hits else ""
 

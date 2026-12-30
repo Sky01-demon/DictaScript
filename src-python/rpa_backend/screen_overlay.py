@@ -16,7 +16,9 @@ import math
 import queue
 import threading
 import time
-from ctypes import wintypes
+from .platform_utils import IS_WINDOWS
+if IS_WINDOWS:
+    from ctypes import wintypes
 from typing import Any
 
 TRANSPARENT = "#010101"
@@ -33,18 +35,21 @@ SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 SWP_FRAMECHANGED = 0x0020
 
-_USER32 = ctypes.windll.user32
-_USER32.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
-_USER32.GetAncestor.restype = wintypes.HWND
-_USER32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-_USER32.GetWindowLongW.restype = ctypes.c_long
-_USER32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
-_USER32.SetWindowLongW.restype = ctypes.c_long
-_USER32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                                  ctypes.c_int, ctypes.c_int, ctypes.c_uint]
-_USER32.SetWindowPos.restype = wintypes.BOOL
-_USER32.GetSystemMetrics.argtypes = [ctypes.c_int]
-_USER32.GetSystemMetrics.restype = ctypes.c_int
+if IS_WINDOWS:
+    _USER32 = ctypes.windll.user32
+    _USER32.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
+    _USER32.GetAncestor.restype = wintypes.HWND
+    _USER32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    _USER32.GetWindowLongW.restype = ctypes.c_long
+    _USER32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    _USER32.SetWindowLongW.restype = ctypes.c_long
+    _USER32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    _USER32.SetWindowPos.restype = wintypes.BOOL
+    _USER32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    _USER32.GetSystemMetrics.restype = ctypes.c_int
+else:
+    _USER32 = None
 
 
 class _RECT(ctypes.Structure):
@@ -53,6 +58,8 @@ class _RECT(ctypes.Structure):
 
 
 def _screen_size() -> tuple[int, int]:
+    if not IS_WINDOWS or _USER32 is None:
+        return 1920, 1080
     return int(_USER32.GetSystemMetrics(0) or 1920), int(_USER32.GetSystemMetrics(1) or 1080)
 
 

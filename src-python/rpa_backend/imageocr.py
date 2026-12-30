@@ -25,8 +25,8 @@ def _engine():
         # runtime. The user installs these into the shared optional-modules dir
         # with scripts/install_optional_ocr.ps1; load them via importlib so
         # Nuitka does not pick them up into the default runtime.
-        appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-        optional_dir = os.path.join(appdata, "free-rpa", "python-modules")
+        from .platform_utils import get_app_data_dir
+        optional_dir = os.path.join(get_app_data_dir(), "python-modules")
         if optional_dir not in sys.path:
             sys.path.insert(0, optional_dir)
         ddddocr = importlib.import_module("ddddocr")

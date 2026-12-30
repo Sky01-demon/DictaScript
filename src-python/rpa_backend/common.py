@@ -2,39 +2,63 @@
 from __future__ import annotations
 
 import ctypes
+import subprocess
 import time
-from ctypes import wintypes
 from typing import Optional
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+from .platform_utils import IS_MACOS, IS_WINDOWS, unsupported_platform_message
 
-# 64 位下必须给 Win32 函数声明参数/返回类型：默认 c_int 会把 HGLOBAL 指针截断，
-# 导致 GlobalAlloc / SetClipboardData 失败（剪贴板写入静默返回 False）。
-kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
-kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
-kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-kernel32.GlobalLock.restype = ctypes.c_void_p
-kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-kernel32.GlobalUnlock.restype = wintypes.BOOL
-kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
-kernel32.GlobalFree.restype = wintypes.HGLOBAL
-user32.OpenClipboard.argtypes = [wintypes.HWND]
-user32.OpenClipboard.restype = wintypes.BOOL
-user32.EmptyClipboard.argtypes = []
-user32.EmptyClipboard.restype = wintypes.BOOL
-user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
-user32.SetClipboardData.restype = wintypes.HANDLE
-user32.GetClipboardData.argtypes = [wintypes.UINT]
-user32.GetClipboardData.restype = wintypes.HANDLE
-user32.CloseClipboard.argtypes = []
-user32.CloseClipboard.restype = wintypes.BOOL
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    # 64 位下必须给 Win32 函数声明参数/返回类型：默认 c_int 会把 HGLOBAL 指针截断，
+    # 导致 GlobalAlloc / SetClipboardData 失败（剪贴板写入静默返回 False）。
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalFree.restype = wintypes.HGLOBAL
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+else:
+    class _WintypesStub:
+        LONG = ctypes.c_long
+        DWORD = ctypes.c_uint32
+        WORD = ctypes.c_uint16
+        UINT = ctypes.c_uint
+        BOOL = ctypes.c_int
+        HWND = ctypes.c_void_p
+        HANDLE = ctypes.c_void_p
+        HGLOBAL = ctypes.c_void_p
+
+        class POINT(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+    wintypes = _WintypesStub  # type: ignore[assignment]
+    user32 = None  # type: ignore[assignment]
+    kernel32 = None  # type: ignore[assignment]
 
 ULONG_PTR = ctypes.c_size_t
 
 
 def ensure_dpi_aware() -> None:
     """让本进程按物理像素工作（UIA 的 bounds 与鼠标坐标才一致）。"""
+    if not IS_WINDOWS:
+        return
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_AWARE_V2
     except Exception:
@@ -77,12 +101,18 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
 
 
-user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
-user32.SendInput.restype = wintypes.UINT
-user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
-user32.SetCursorPos.restype = wintypes.BOOL
-user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
-user32.GetAsyncKeyState.restype = ctypes.c_short
+if IS_WINDOWS:
+    user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+if IS_WINDOWS:
+    user32.SendInput.restype = wintypes.UINT
+if IS_WINDOWS:
+    user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+if IS_WINDOWS:
+    user32.SetCursorPos.restype = wintypes.BOOL
+if IS_WINDOWS:
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+if IS_WINDOWS:
+    user32.GetAsyncKeyState.restype = ctypes.c_short
 
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
@@ -125,6 +155,8 @@ def _input_error_detail() -> str:
 
 
 def _send_inputs(items: list[INPUT]) -> int:
+    if not IS_WINDOWS:
+        raise InputRejected(unsupported_platform_message("Win32 SendInput 键鼠注入"))
     """Require every event to be accepted; zero/partial sends are failures."""
     if not items:
         return 0
@@ -226,6 +258,10 @@ def type_text(text: str, interval_ms: int = 0) -> None:
 
 
 def mouse_move(x: int, y: int, *, strict: bool = False) -> None:
+    if not IS_WINDOWS:
+        if strict:
+            raise InputRejected(unsupported_platform_message("Win32 鼠标移动注入"))
+        return
     if strict:
         ctypes.set_last_error(0)
     moved = user32.SetCursorPos(int(x), int(y))
@@ -240,6 +276,8 @@ def mouse_move_to(x: int, y: int) -> None:
 
 
 def mouse_button_pressed(button: str) -> bool:
+    if not IS_WINDOWS:
+        return False
     """Only the high bit indicates current state; the low bit records a past press."""
     return bool(user32.GetAsyncKeyState(_MOUSE_VK[button]) & 0x8000)
 
@@ -293,6 +331,14 @@ GMEM_MOVEABLE = 0x0002
 
 
 def set_clipboard_text(text: str) -> bool:
+    if not IS_WINDOWS:
+        if IS_MACOS:
+            try:
+                proc = subprocess.run(["pbcopy"], input=str(text).encode("utf-8"), capture_output=True, timeout=5)
+                return proc.returncode == 0
+            except Exception:
+                return False
+        return False
     data = ctypes.create_unicode_buffer(text)
     size = ctypes.sizeof(data)
     if not user32.OpenClipboard(None):
@@ -317,6 +363,14 @@ def set_clipboard_text(text: str) -> bool:
 
 
 def get_clipboard_text() -> str:
+    if not IS_WINDOWS:
+        if IS_MACOS:
+            try:
+                proc = subprocess.run(["pbpaste"], capture_output=True, timeout=5)
+                return proc.stdout.decode("utf-8", errors="replace") if proc.returncode == 0 else ""
+            except Exception:
+                return ""
+        return ""
     if not user32.OpenClipboard(None):
         return ""
     try:

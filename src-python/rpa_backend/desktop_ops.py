@@ -107,7 +107,9 @@ def _vk_of(token: str) -> int | None:
             # 符号键用 VkKeyScanW 映射（含 Shift 状态时仍取基础键）
             try:
                 import ctypes
-
+                from .platform_utils import IS_WINDOWS
+                if not IS_WINDOWS:
+                    return None
                 scan = ctypes.windll.user32.VkKeyScanW(ord(raw))
                 if scan != -1:
                     return scan & 0xFF
@@ -560,6 +562,32 @@ def window_action(action: str = "maximize", title: str = "") -> dict:
 
 def screenshot() -> dict:
     """全屏截图，返回 dataUrl（与旧 Electron desktop:screenshot 返回结构一致）。"""
+    from .platform_utils import IS_MACOS
+    if IS_MACOS:
+        import struct
+        import subprocess
+        import tempfile
+        tmp_path = None
+        try:
+            fd, tmp_path = tempfile.mkstemp(prefix="dictascript_shot_", suffix=".png")
+            os.close(fd)
+            proc = subprocess.run(["screencapture", "-x", tmp_path], capture_output=True, timeout=10)
+            if proc.returncode == 0 and os.path.isfile(tmp_path):
+                with open(tmp_path, "rb") as f:
+                    raw = f.read()
+                width, height = 0, 0
+                if len(raw) >= 24 and raw[:8] == b"\x89PNG\r\n\x1a\n":
+                    width, height = struct.unpack(">II", raw[16:24])
+                data = base64.b64encode(raw).decode("ascii")
+                return {"success": True, "dataUrl": "data:image/png;base64," + data, "width": width, "height": height}
+        except Exception:
+            pass
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
     try:
         from PIL import ImageGrab
 

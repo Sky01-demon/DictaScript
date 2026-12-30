@@ -17,17 +17,23 @@ import time
 import traceback
 from typing import Any, Optional
 
-import uiautomation as auto
+from .platform_utils import IS_WINDOWS, unsupported_platform_message
+
+if IS_WINDOWS:
+    import uiautomation as auto
+else:
+    auto = None  # type: ignore[assignment]
 
 from . import windows as win
 from .common import control_type_short, hotkey, mouse_click, press_vk, rect_center, rect_dict, type_text
 from .sysops import cursor_pos
 
-auto.SetGlobalSearchTimeout(1.5)
-try:
-    auto.SetGlobalSearchInterval(0.05)
-except Exception:
-    pass
+if auto is not None:
+    auto.SetGlobalSearchTimeout(1.5)
+    try:
+        auto.SetGlobalSearchInterval(0.05)
+    except Exception:
+        pass
 
 # py-runtime 的命令处理器跑在事件循环/线程池线程里，而 UIA 需要调用线程先初始化 COM。
 # 每个线程只初始化一次（STA）；已经初始化过（例如主线程被 comtypes 初始化）则忽略返回值。
@@ -67,6 +73,8 @@ def _class_matches(want: str, actual: str) -> bool:
 
 
 def _ensure_com() -> None:
+    if not IS_WINDOWS or auto is None:
+        raise UiaError("unsupported_platform", unsupported_platform_message("Windows UIA 桌面元素自动化"))
     if getattr(_com_tls, "ready", False):
         return
     try:

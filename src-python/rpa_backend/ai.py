@@ -30,8 +30,8 @@ class AiError(Exception):
 
 
 def config_path() -> str:
-    appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(appdata, "free-rpa", "ai-config.json")
+    from .platform_utils import get_app_data_dir
+    return os.path.join(get_app_data_dir(), "ai-config.json")
 
 
 def _read_file() -> dict:

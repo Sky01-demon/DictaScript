@@ -10,31 +10,56 @@ import socket
 import subprocess
 import tempfile
 import time
-from ctypes import wintypes
-
 from .common import get_clipboard_text, set_clipboard_text
+from .platform_utils import (
+    IS_MACOS,
+    IS_WINDOWS,
+    escape_applescript_string,
+    get_app_data_dir,
+    open_path_in_os,
+    run_osascript,
+    subprocess_win_kwargs,
+)
 
+if IS_WINDOWS:
+    from ctypes import wintypes
 
-class MemoryStatusEx(ctypes.Structure):
-    _fields_ = [
-        ("dwLength", wintypes.DWORD),
-        ("dwMemoryLoad", wintypes.DWORD),
-        ("ullTotalPhys", ctypes.c_ulonglong),
-        ("ullAvailPhys", ctypes.c_ulonglong),
-        ("ullTotalPageFile", ctypes.c_ulonglong),
-        ("ullAvailPageFile", ctypes.c_ulonglong),
-        ("ullTotalVirtual", ctypes.c_ulonglong),
-        ("ullAvailVirtual", ctypes.c_ulonglong),
-        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-    ]
+    class MemoryStatusEx(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", wintypes.DWORD),
+            ("dwMemoryLoad", wintypes.DWORD),
+            ("ullTotalPhys", ctypes.c_ulonglong),
+            ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong),
+            ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong),
+            ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
 
 
 def _total_memory_gb() -> float:
+    if IS_WINDOWS:
+        try:
+            st = MemoryStatusEx()
+            st.dwLength = ctypes.sizeof(MemoryStatusEx)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return round(st.ullTotalPhys / (1024 ** 3), 1)
+        except Exception:
+            pass
+        return 0.0
+    if IS_MACOS:
+        try:
+            proc = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5)
+            if proc.returncode == 0 and proc.stdout.strip().isdigit():
+                return round(int(proc.stdout.strip()) / (1024 ** 3), 1)
+        except Exception:
+            pass
     try:
-        st = MemoryStatusEx()
-        st.dwLength = ctypes.sizeof(MemoryStatusEx)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
-            return round(st.ullTotalPhys / (1024 ** 3), 1)
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if pages > 0 and page_size > 0:
+            return round((pages * page_size) / (1024 ** 3), 1)
     except Exception:
         pass
     return 0.0
@@ -97,7 +122,7 @@ def run_command(command: str, work_dir: str = "", timeout_sec: int = 30) -> dict
             cwd=cwd,
             timeout=timeout,
             capture_output=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **subprocess_win_kwargs(),
         )
         return {
             "stdout": _decode(proc.stdout),
@@ -129,12 +154,35 @@ def clipboard_write(text: str) -> dict:
 
 
 def cursor_pos() -> tuple[int, int]:
-    pt = wintypes.POINT()
-    try:
-        if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
-            return int(pt.x), int(pt.y)
-    except Exception:
-        pass
+    if IS_WINDOWS:
+        pt = wintypes.POINT()
+        try:
+            if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                return int(pt.x), int(pt.y)
+        except Exception:
+            pass
+        return 0, 0
+    if IS_MACOS:
+        try:
+            class _CGPoint(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+            cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            cg.CGEventCreate.argtypes = [ctypes.c_void_p]
+            cg.CGEventCreate.restype = ctypes.c_void_p
+            cg.CGEventGetLocation.argtypes = [ctypes.c_void_p]
+            cg.CGEventGetLocation.restype = _CGPoint
+            cg.CFRelease.argtypes = [ctypes.c_void_p]
+            cg.CFRelease.restype = None
+            evt = cg.CGEventCreate(None)
+            if evt:
+                try:
+                    pt = cg.CGEventGetLocation(evt)
+                    return int(round(pt.x)), int(round(pt.y))
+                finally:
+                    cg.CFRelease(evt)
+        except Exception:
+            pass
     return 0, 0
 
 
@@ -151,7 +199,14 @@ def _xml_escape(s: str) -> str:
 
 
 def notify(title: str = "DictaScript", message: str = "") -> bool:
-    """Windows Toast 通知（WinRT）。失败返回 False，由前端执行器退化成界面气泡提示。"""
+    """系统通知：Windows 使用 WinRT Toast，macOS 使用 osascript 通知中心。失败返回 False。"""
+    if IS_MACOS:
+        t = escape_applescript_string(title or "DictaScript")
+        b = escape_applescript_string(message or "")
+        rc, _, _ = run_osascript(f'display notification "{b}" with title "{t}"', timeout=8)
+        return rc == 0
+    if not IS_WINDOWS:
+        return False
     t = _xml_escape(title or "DictaScript")
     b = _xml_escape(message or "")
     xml = f'<toast><visual><binding template="ToastText02"><text id="1">{t}</text><text id="2">{b}</text></binding></visual></toast>'
@@ -182,21 +237,27 @@ def notify(title: str = "DictaScript", message: str = "") -> bool:
 
 # ---------------- 失败自动截图（排障留证） ----------------
 def error_screenshot_dir() -> str:
-    appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-    return os.path.join(appdata, "free-rpa", "error-screenshots")
+    return os.path.join(get_app_data_dir(), "error-screenshots")
 
 
 def capture_error_screenshot(node_label: str = "") -> str | None:
     """截全屏存档；文件名带时间戳与节点标签；失败返回 None（排障动作不能掩盖原始错误）。"""
+    d = error_screenshot_dir()
+    os.makedirs(d, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    safe = re.sub(r'[\\/:*?"<>|\s]+', "_", str(node_label or "节点"))[:40]
+    path = os.path.join(d, f"err_{stamp}_{safe}.png")
+    if IS_MACOS:
+        try:
+            proc = subprocess.run(["screencapture", "-x", path], capture_output=True, timeout=10)
+            if proc.returncode == 0 and os.path.isfile(path):
+                return path
+        except Exception:
+            pass
     try:
         from PIL import ImageGrab
 
         img = ImageGrab.grab()
-        d = error_screenshot_dir()
-        os.makedirs(d, exist_ok=True)
-        stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
-        safe = re.sub(r'[\\/:*?"<>|\s]+', "_", str(node_label or "节点"))[:40]
-        path = os.path.join(d, f"err_{stamp}_{safe}.png")
         img.save(path)
         return path
     except Exception:
@@ -207,7 +268,7 @@ def open_error_screenshots() -> dict:
     try:
         d = error_screenshot_dir()
         os.makedirs(d, exist_ok=True)
-        os.startfile(d)  # type: ignore[attr-defined]
+        open_path_in_os(d)
         return {"success": True}
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "error": str(exc)}

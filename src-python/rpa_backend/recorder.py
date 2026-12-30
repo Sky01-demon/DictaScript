@@ -45,7 +45,10 @@ def _os_modifiers() -> set[str]:
     如果只信回调维护的 _mods，就会把 Ctrl+C 记成「控制字符」而不是快捷键。
     事件到达瞬间直接问一次 OS 键状态，最可靠。
     """
+    from .platform_utils import IS_WINDOWS
     out: set[str] = set()
+    if not IS_WINDOWS:
+        return out
     try:
         u = ctypes.windll.user32
         if u.GetAsyncKeyState(0x11) & 0x8000:
