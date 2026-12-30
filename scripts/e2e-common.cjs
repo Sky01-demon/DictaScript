@@ -30,6 +30,11 @@ const ROOT = path.join(__dirname, '..');
 const LEGACY_EXE = process.env.FREE_RPA_LEGACY_DIR
   ? path.join(process.env.FREE_RPA_LEGACY_DIR, 'Free-RPA.exe')
   : '';
+/** 当前产品名与旧版 Electron 产物名都接受；新构建优先参与“最新”比较 */
+const RELEASE_EXES = [
+  path.join(ROOT, 'release', 'win-unpacked', 'DictaScript.exe'),
+  path.join(ROOT, 'release', 'win-unpacked', 'Free-RPA.exe'),
+];
 
 /** 同步写 fd 1：即使套件后面异常退出，这几行也不会被异步缓冲吞掉 */
 function defaultLog(line) {
@@ -92,9 +97,9 @@ function resolveExe(log = defaultLog) {
     exe = full;
     how = 'FREE_RPA_EXE 指定';
   } else {
-    exe = chooseFreshest([path.join(ROOT, 'release', 'win-unpacked', 'Free-RPA.exe'), LEGACY_EXE]);
+    exe = chooseFreshest([...RELEASE_EXES, LEGACY_EXE].filter(Boolean));
     if (!exe) {
-      throw new Error('找不到打包版：先构建出 release/win-unpacked/Free-RPA.exe，或用 FREE_RPA_EXE 指定路径');
+      throw new Error('找不到打包版：先构建出 release/win-unpacked/DictaScript.exe，或用 FREE_RPA_EXE 指定路径');
     }
     how = '自动选最新构建';
   }

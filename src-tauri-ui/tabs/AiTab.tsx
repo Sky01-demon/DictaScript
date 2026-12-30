@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AiConfig, ChatMessage, errText, pyInvoke } from '../api';
 import { allActivities } from '../../src/activities';
 
-const SYSTEM_DEFAULT = '你是 Free-RPA 的自动化助手。回答简洁、可执行；涉及流程时优先给出步骤与对应组件。';
+const SYSTEM_DEFAULT = '你是 DictaScript 的自动化助手。回答简洁、可执行；涉及流程时优先给出步骤与对应组件。';
 
 const AiTab: React.FC = () => {
   const [config, setConfig] = useState<AiConfig | null>(null);
@@ -227,7 +227,7 @@ const AiTab: React.FC = () => {
               {cfgMsg && <span className="hint" style={{ color: cfgMsg === '已保存' ? 'var(--ok)' : 'var(--warn)' }}>{cfgMsg}</span>}
             </div>
             <div className="hint" style={{ marginTop: 8 }}>
-              也支持环境变量 <span className="mono">RPA_AI_API_KEY</span> / <span className="mono">OPENAI_API_KEY</span>；配置保存在 <span className="mono">{config?.configPath || '%APPDATA%/free-rpa/ai-config.json'}</span>。
+              也支持环境变量 <span className="mono">RPA_AI_API_KEY</span> / <span className="mono">OPENAI_API_KEY</span>；配置保存在本机用户数据目录的 <span className="mono">ai-config.json</span>。
             </div>
             {testRes && (
               <pre className={`result-pre ${testRes.ok ? '' : 'err'}`} style={{ marginTop: 8 }}>

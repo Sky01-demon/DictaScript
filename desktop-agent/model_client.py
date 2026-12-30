@@ -2,7 +2,7 @@
 
 Two explicit model routes (corrected after user feedback — a local model was
 NOT a user requirement):
-  * cloud (default): the existing Free-RPA OpenAI-compatible AI config in
+* cloud (default): the existing DictaScript OpenAI-compatible AI config in
     %APPDATA%\\free-rpa\\ai-config.json. The configured model accepts images.
     A screenshot is sent there only for a user-triggered vision instruction.
     The API key is read from that file locally and never logged.
@@ -107,7 +107,7 @@ def _post_cloud(url: str, data: bytes, headers: dict[str, str], timeout: float, 
     except urllib.error.HTTPError as exc:
         body = exc.read()[:600] if hasattr(exc, "read") else b""
         text = body.decode("utf-8", "replace").replace("\n", " ")[:300]
-        hint = "（请检查 Free-RPA 的云端 AI 配置/Key/模型名）" if exc.code in (401, 403, 404) else ""
+        hint = "（请检查 DictaScript 的云端 AI 配置/Key/模型名）" if exc.code in (401, 403, 404) else ""
         err = ModelUnavailable(f"{label} HTTP {exc.code}{hint}：{text or '无响应体'}")
         err.status_code = int(exc.code)  # type: ignore[attr-defined]
         raise err from exc
@@ -121,7 +121,7 @@ def _post_cloud(url: str, data: bytes, headers: dict[str, str], timeout: float, 
 
 
 def _cloud_target(cfg: dict[str, Any]) -> tuple[str, str, str, float, str]:
-    """Read the existing Free-RPA AI config (never exposing the key).
+    """Read the existing DictaScript AI config (never exposing the key).
 
     Returns (chat_completions_url, model, api_key, timeout_sec, ai_config_path).
     """
@@ -135,7 +135,7 @@ def _cloud_target(cfg: dict[str, Any]) -> tuple[str, str, str, float, str]:
     path = cloud.get("ai_config_path") or os.environ.get("FREE_RPA_AI_CONFIG") or str(_config.APP_DIR / "ai-config.json")
     p = Path(path).expanduser()
     if not p.is_file():
-        raise ModelUnavailable(f"未找到 Free-RPA 云端 AI 配置：{p}。请在 Free-RPA 设置里配置 AI，或把 model.route 设为 local 使用本机视觉模型。")
+        raise ModelUnavailable(f"未找到 DictaScript 云端 AI 配置：{p}。请在 DictaScript 设置里配置 AI，或把 model.route 设为 local 使用本机视觉模型。")
     try:
         data = json.loads(p.read_text(encoding="utf-8-sig"))
     except Exception as exc:
@@ -144,7 +144,7 @@ def _cloud_target(cfg: dict[str, Any]) -> tuple[str, str, str, float, str]:
     key = str(data.get("apiKey") or data.get("api_key") or "").strip()
     model = str(cloud.get("model_override") or data.get("model") or "").strip()
     if not base or not key or not model:
-        raise ModelUnavailable("云端 AI 配置不完整（需要 baseUrl、model、apiKey）；请在 Free-RPA 设置里补全，或切换到仅本地模型。")
+        raise ModelUnavailable("云端 AI 配置不完整（需要 baseUrl、model、apiKey）；请在 DictaScript 设置里补全，或切换到仅本地模型。")
     parsed = urllib.parse.urlparse(base)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ModelUnavailable("云端 AI 配置的 baseUrl 不合法。")

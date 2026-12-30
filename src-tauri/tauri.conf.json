@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Free-RPA Next",
+  "productName": "DictaScript",
   "version": "0.9.0",
-  "identifier": "com.freerpa.next",
+  "identifier": "com.dictascript.desktop",
   "build": {
     "frontendDist": "../dist"
   },

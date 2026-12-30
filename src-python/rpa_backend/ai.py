@@ -1,6 +1,6 @@
 """AI 能力：OpenAI 兼容接口的对话、连接测试、自然语言生成流程。
 
-不依赖第三方 HTTP 库，用标准库 urllib 实现；配置保存在 %APPDATA%/free-rpa/ai-config.json，
+不依赖第三方 HTTP 库，用标准库 urllib 实现；配置保存在本机用户数据目录的 ai-config.json，
 API Key 也可用环境变量 RPA_AI_API_KEY / OPENAI_API_KEY / DEEPSEEK_API_KEY 提供。
 """
 from __future__ import annotations
@@ -172,7 +172,7 @@ def list_models(base_url: str = "", api_key: str = "") -> dict:
         headers={
             "Authorization": f"Bearer {key}",
             "Accept": "application/json",
-            "User-Agent": "Free-RPA/next",
+            "User-Agent": "DictaScript/0.9",
         },
     )
     try:
@@ -239,7 +239,7 @@ def _post(url: str, api_key: str, payload: dict, timeout: float) -> dict:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
             "Accept": "application/json",
-            "User-Agent": "Free-RPA/next",
+            "User-Agent": "DictaScript/0.9",
         },
     )
     try:
@@ -329,7 +329,7 @@ def test_connection() -> dict:
         return {"ok": False, "error": exc.message, "code": exc.code, "elapsedMs": int((time.time() - started) * 1000)}
 
 
-_SYSTEM_PROMPT = """你是 Free-RPA 的流程设计助手。请把用户的自然语言需求转成一条可执行的 Free-RPA 流程 JSON。
+_SYSTEM_PROMPT = """你是 DictaScript 的流程设计助手。请把用户的自然语言需求转成一条可执行的 DictaScript 流程 JSON。
 
 输出要求：只输出一个 JSON 对象（不要 Markdown 代码块、不要解释），结构如下：
 {
@@ -362,7 +362,7 @@ _SYSTEM_PROMPT = """你是 Free-RPA 的流程设计助手。请把用户的自�
 7. **单位与默认值**：参数清单里的「标签」含单位（例如 超时(毫秒) 与 超时(秒) 不同）。严格按单位填数字：毫秒字段填 30000 表示 30 秒，秒字段填 30 表示 30 秒；不要给秒字段填 30000，也不要给毫秒字段填 30。不确定单位或不需要改默认行为时，**省略该可选字段**，让组件用默认值，不要凭空猜一个值。
 8. **变量契约**：`{{变量}}` 只能引用 (a) workflow.variables 中声明的变量；(b) 前面节点通过 resultVariable / variableName 等参数写入的变量；(c) data.setVariable 写入的变量。一次性的文本、路径、网址请直接写字符串字面量，**不要编造 `{{inputText}}`、`{{notepadTitle}}` 这类没有来源的占位符**。注意不少组件的「结果变量」保存的是整个结果对象（如 python.run 存 {stdout, stderr, exitCode, result, success}），要取纯文本请用 `{{变量.stdout}}`，要取解析结果用 `{{变量.result}}`，不要假设它等于单个数字。
 9. **浏览器任务**：如果提供了「网页实时快照」，只能使用快照里真实存在的可见控件/选择器（可填 selectorType=css + css 值，或 selectorType=text + 文本）；不要用记忆中的旧版页面结构（例如百度的 #kw/#su 现在不可见）。没有快照时使用更稳健的选择器，并在节点说明里提醒用户核对。若快照没有提交按钮：搜索框可尝试 `browser.executeJs` 提交表单（如 `document.querySelector('form').submit()`，必要时给它 resultVariable），不要用 desktop.hotkey 去按回车（浏览器不在前台时不可靠）。搜索后的结果页是动态页面，尽量用 `browser.executeJs` 从当前页提取通用结构（例如 `Array.from(document.querySelectorAll('#b_results h2 a')).map(a=>a.innerText.trim())`）并存入 resultVariable，再用 system.log 输出；不要编造旧版结果页 CSS。 点击搜索/链接后可能在新标签页打开结果：点击后要用 browser.getPage（variableName 复用 page，filter 填结果页特征，如 s.taobao.com/search）重新获取页面对象，后续节点使用新的 {{page}}；不要用旧首页判断 searchOk 误报被拦截。若 browser.click 被浮层或多匹配卡住，可用 browser.executeJs 定位可见按钮文本并点击兜底；点击后仍用 executeJs 验证状态。商品名取商品链接 innerText 的第一行；价格只在同一个商品链接的文本里匹配（淘宝价格常有换行 ¥ / 2018 / .76，用正则匹配 ¥ 和可选的小数（数字、小数点可能被换行分开）并去掉空白），不要在包含多个商品的祖先容器里取第一个金额。 页面出现订阅/红包/促销等普通 DOM 浮层时，先用 browser.closePopups（keywords 可留默认，不会点订阅/开心收下/确定），再继续搜索；不要以为只有 alert 弹窗。滑块、点选、拼图、数英文等验证码不要自动破解：检测到后用 system.log 说明并用 dialog.confirm 等用户手动完成（或循环等待，留取消出口）再重试。 若网页快照中已有搜索按钮，优先用 browser.click（selectorType=text，按快照的可见文本）点击真实按钮，再用单独的 browser.executeJs 读取状态；不要用 JS 的 .click() 代替可见按钮（可能被反爬忽略）。搜索/点击后必须在 executeJs 返回 location.href、title 和 needLogin/searchOk 等状态：检测正文/URL 中的“访问被拒绝、安全验证、滑块验证、验证码、扫码登录、密码登录、请稍后再试、网络繁忙、登录后”等，遇到任一就判失败（截图 + system.log 说明原因）。**如果点击后 URL 仍是首页、没有进入搜索结果页，即使首页仍有推荐/猜你喜欢商品链接，也必须 searchOk=false，不能把它们当搜索结果。** 只有 searchOk=true 且 items.length>0 才写结果文件；失败或 count=0 时不要写、不要覆盖已有结果。
-10. **桌面软件任务**：窗口标题会随系统语言/版本变化（例如英文系统记事本窗口标题是 Notepad 而不是「记事本」）。启动程序后优先用 `window.control {target:"process", processName:"notepad.exe"}` 按进程名定位（可加 windowTitle 进一步筛选），其次 `target:"active"`；不要假设中文标题必然存在。输入文本用 literal（如 `desktop.keyboard {text:"你好 Free-RPA"}`），不要写没有来源的 `{{inputText}}`；拿不准元素时不要编造点击/输入步骤。
+10. **桌面软件任务**：窗口标题会随系统语言/版本变化（例如英文系统记事本窗口标题是 Notepad 而不是「记事本」）。启动程序后优先用 `window.control {target:"process", processName:"notepad.exe"}` 按进程名定位（可加 windowTitle 进一步筛选），其次 `target:"active"`；不要假设中文标题必然存在。输入文本用 literal（如 `desktop.keyboard {text:"你好 DictaScript"}`），不要写没有来源的 `{{inputText}}`；拿不准元素时不要编造点击/输入步骤。
 11. **登录/验证要暂停等用户，不要直接失败**：如果页面需要登录、验证码或人工确认，不要编造绕过、不要只截图+日志就结束。在条件分支里插入 `dialog.confirm`（标题/内容说明请用户在已打开的浏览器窗口里自行登录/完成验证，完成后点确定；resultVariable 设一个变量，如 userReady），用户点确定后重新读取当前页或重试搜索，再判断是否成功；用户点取消则 system.log 说明并结束。可放在 flow.while 循环里重复“提示→确认→再检测”，但必须有取消出口。不要让用户把密码/验证码填进确认对话框。如果首页快照显示“亲，请登录/请登录后”等匿名或登录提示，先弹 dialog.confirm 让用户登录，再开始搜索。只有确认登录成功后才继续抓取；登录/验证检测失败仍用 browser.screenshot 和 system.log。现有组件无法可靠完成时才如实说明限制。
 12. **修复失败流程**：若用户提供了「当前流程」与失败日志（修复请求），请基于当前流程做**最小必要修改**：定位失败的那个节点/原因，保留其余节点与功能，输出完整流程 JSON，不要无故重建整个流程。如果失败是页面改版导致选择器失效，优先参考「网页实时快照」改用真实可见控件，或用 browser.executeJs 做通用提取；如果失败是登录/验证码/权限/人工确认，不要编造绕过步骤，改成安全的兜底与明确提示。
 """
@@ -480,7 +480,7 @@ def generate_workflow(
         raise AiError("invalid_args", "请描述你想要的流程")
     catalog = _activity_catalog(activities or [])
     parts = [_SYSTEM_PROMPT]
-    default_out = os.path.join(os.path.expanduser("~"), "Desktop", "Free-RPA")
+    default_out = os.path.join(os.path.expanduser("~"), "Desktop", "DictaScript")
     parts.append("默认输出目录（用户未指定保存位置时使用绝对路径写到这里，不要写相对路径以免落到程序安装目录）：" + default_out)
     if catalog:
         parts.append("可用组件清单：\n" + catalog)

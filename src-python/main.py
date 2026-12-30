@@ -1,4 +1,4 @@
-"""Free-RPA Next —— Python 后端入口（由 Tauri 的 tauri-plugin-py-runtime 启动）。
+"""DictaScript —— Python 后端入口（由 Tauri 的 tauri-plugin-py-runtime 启动）。
 
 能力分组：
 - window.*   窗口枚举与窗口级操作（激活/最小化/最大化/关闭/移动缩放）
@@ -215,7 +215,7 @@ def _err(exc: Exception) -> TauriError:
 @app.command("app.info")
 def app_info() -> dict:
     return {
-        "name": "Free-RPA Next",
+        "name": "DictaScript",
         "version": APP_VERSION,
         "runtime": "tauri2 + tauri-plugin-py-runtime",
         "python": platform.python_version(),
@@ -596,7 +596,7 @@ def system_clipboard_write(text: str) -> dict:
 
 
 @app.command("system.notify")
-def system_notify(title: str = "Free-RPA", message: str = "") -> bool:
+def system_notify(title: str = "DictaScript", message: str = "") -> bool:
     try:
         return sysops.notify(title, message)
     except Exception as exc:

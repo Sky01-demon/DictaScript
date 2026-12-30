@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Free-RPA Next（Tauri 2 + tauri-plugin-py-runtime）构建脚本。
+ * DictaScript（Tauri 2 + tauri-plugin-py-runtime）构建脚本。
  *
  * 为什么需要这个脚本（而不是直接 `cargo build`）：
  *  - 本机工作区路径含中文，MinGW 的 windres / dlltool 处理中文路径会失败：
@@ -167,11 +167,11 @@ run(cargo, cargoArgs, { cwd: path.join(repo, 'src-tauri'), env });
 
 // ---------- 5. 收集产物 ----------
 const profile = release ? 'release' : 'debug';
-const builtExe = path.join(targetDir, profile, 'free-rpa-next.exe');
+const builtExe = path.join(targetDir, profile, 'dictascript.exe');
 if (!fs.existsSync(builtExe)) fail(`构建结束但找不到产物：${builtExe}`);
 const outDir = path.join(repo, 'release-tauri');
 fs.mkdirSync(outDir, { recursive: true });
-const outExe = path.join(outDir, release ? 'Free-RPA-Next.exe' : 'Free-RPA-Next-debug.exe');
+const outExe = path.join(outDir, release ? 'DictaScript.exe' : 'DictaScript-debug.exe');
 fs.copyFileSync(builtExe, outExe);
 console.log(`\n[tauri-build] ✅ 壳产物：${outExe}（${(fs.statSync(outExe).size / 1024 / 1024).toFixed(1)} MB）`);
 
@@ -185,7 +185,7 @@ if (fs.existsSync(wvLoader)) {
     console.log(`[tauri-build] 📦 已复制 WebView2Loader.dll（Rust GNU 工具链需要随 exe 分发）`);
   } catch (err) {
     if (err && err.code === 'EBUSY') {
-      fail('WebView2Loader.dll 正被正在运行的 Free-RPA Next 占用：请先关闭已启动的 release/debug 应用，再重新执行构建脚本（或加 --skip-py 只重收产物）');
+      fail('WebView2Loader.dll 正被正在运行的 DictaScript 占用：请先关闭已启动的 release/debug 应用，再重新执行构建脚本（或加 --skip-py 只重收产物）');
     }
     throw err;
   }
@@ -205,7 +205,7 @@ if (release) {
       console.log(`[tauri-build] 📦 已复制加固运行时到 ${runtimeDst}`);
     } catch (err) {
       if (err && (err.code === 'EBUSY' || err.code === 'EPERM')) {
-        fail('runtime 目录被正在运行的 Free-RPA Next 占用：请先关闭已启动的 release 应用，再重新执行构建脚本');
+        fail('runtime 目录被正在运行的 DictaScript 占用：请先关闭已启动的 release 应用，再重新执行构建脚本');
       }
       throw err;
     }

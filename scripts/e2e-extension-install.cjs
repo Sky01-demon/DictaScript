@@ -126,7 +126,7 @@ async function buildPackage(dir) {
     keyPath: path.join(ROOT, 'build-assets', 'extension-key.pem'),
     xmlPath: path.join(dir, 'updates.xml'),
     crxURL: 'http://127.0.0.1:27419/extension.crx',
-    name: 'Free-RPA Picker',
+    name: 'DictaScript Picker',
   });
   const xml = fs.readFileSync(path.join(dir, 'updates.xml'), 'utf-8');
   const appId = (xml.match(/appid="([a-p]+)"/) || [])[1] || '';

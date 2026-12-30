@@ -5,10 +5,10 @@ Two routes:
   * fast   — deterministic commands (scroll / open allowlisted app / type / key / hotkey / wait):
              NO screenshot, NO model call.
   * vision — capture the primary screen → the selected VLM route → validated plan →
-             (by default) explicit confirmation → actions through Free-RPA desktop_ops / procops.
+(by default) explicit confirmation → actions through DictaScript desktop_ops / procops.
 
 Model route (corrected 2026-12-17 after user feedback):
-  * cloud (default) — use the existing Free-RPA OpenAI-compatible AI config. Only a
+* cloud (default) — use the existing DictaScript OpenAI-compatible AI config. Only a
     user-triggered vision instruction sends the current screenshot; no background
     capture/upload. Key stays in ai-config.json and is never logged.
   * local (optional) — loopback-only local VLM (Ollama / OpenAI-compatible).
@@ -514,7 +514,7 @@ class DesktopAgent:
         model_cfg = self.cfg.get("model") or {}
         model_route = str(model_cfg.get("route") or "cloud").lower()
         policy = (
-            "cloud vision via existing Free-RPA AI config; screenshot sent only for user-triggered "
+            "cloud vision via existing DictaScript AI config; screenshot sent only for user-triggered "
             "vision instructions; no background capture; screenshots in-memory unless retain=true"
             if model_route == "cloud" else
             "loopback-only local VLM; screenshots in-memory unless retain=true"
@@ -1502,7 +1502,7 @@ def main(argv: list[str] | None = None) -> int:
                 pass
     ap = argparse.ArgumentParser(description="DictaScript 语音助手（默认复用主平台云端 AI 配置；可选仅本地视觉模型）")
     ap.add_argument("instruction", nargs="?", default="", help="文字指令；省略则打开浮窗")
-    ap.add_argument("--config", default="", help="配置文件路径（默认 %%APPDATA%%\\free-rpa\\desktop-agent.json）")
+    ap.add_argument("--config", default="", help="配置文件路径（默认保存在本机用户数据目录）")
     ap.add_argument("--auto-confirm", action="store_true", help="跳过确认（仅测试/明确自动执行时使用；默认视觉动作需确认）")
     ap.add_argument("--allow-high-risk", action="store_true", help="仅自动化测试：与 --auto-confirm 一起显式放行高风险动作（发送/删除/支付/保存/凭据等）")
     ap.add_argument("--dry-run", action="store_true", help="识别/校验计划但不执行动作")
@@ -1510,7 +1510,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ui", action="store_true", help="打开常驻浮窗（默认 WebView2 现代界面）")
     ap.add_argument("--legacy-ui", action="store_true", help="使用旧的 Tk 浮窗（备用）")
     ap.add_argument("--json", action="store_true", help="仅输出 UTF-8 JSON 结果（供测试/脚本）")
-    ap.add_argument("--write-config", action="store_true", help="写入/覆盖默认配置（无密钥；默认模型路线 cloud=使用 Free-RPA 现有 AI 配置）")
+    ap.add_argument("--write-config", action="store_true", help="写入/覆盖默认配置（无密钥；默认模型路线 cloud=使用 DictaScript 现有 AI 配置）")
     ap.add_argument("--show-config", action="store_true", help="显示当前配置（api_key 打码）")
     ap.add_argument("--record-start", action="store_true", help="开始录制可复用脚本（后续每条已执行指令都会追加）")
     ap.add_argument("--record-name", default="", help="录制脚本名称（配合 --record-start）")

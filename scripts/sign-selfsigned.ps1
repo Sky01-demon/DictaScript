@@ -1,7 +1,7 @@
-﻿param(
+param(
   [Parameter(Mandatory = $true, Position = 0)]
   [string]$FilePath,
-  [string]$Subject = 'CN=Free-RPA Next (Test)',
+  [string]$Subject = 'CN=DictaScript (Test)',
   [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 

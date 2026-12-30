@@ -6,7 +6,7 @@
 - 到点触发时，后端把「运行请求」放进事件队列（`scheduler.pollEvents`）；主编辑器窗口里的
   `SchedulerRunner` 轮询到后，用现有 TypeScript 工作流引擎执行流程，并把日志/结果回写后端
   （`runSource / runLog / runFinished`）——这样 127 个组件的执行逻辑只需要维护一份。
-- 因此定时任务和旧版一样要求 Free-RPA 保持运行；手动「立即运行」同样走这条链路。
+- 因此定时任务和旧版一样要求 DictaScript 保持运行；手动「立即运行」同样走这条链路。
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def log_file_name(started_iso: str, attempt: int) -> str:
 
 def build_log_header(o: dict) -> str:
     return "\n".join([
-        "==== Free-RPA 定时任务运行日志 ===",
+        "==== DictaScript 定时任务运行日志 ===",
         f"任务: {o.get('taskName', '')}",
         f"流程: {o.get('workflowPath', '')}",
         f"触发: {o.get('trigger', '')}",

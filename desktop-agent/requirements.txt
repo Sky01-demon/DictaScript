@@ -4,7 +4,7 @@
 #   在项目 venv 中会带入 pythonnet / clr_loader / bottle / proxy_tools 等）
 # - Tkinter：Python 自带，仅旧 --legacy-ui 备用浮条需要
 # - 复用 ..\src-python\rpa_backend 的 desktop_ops / procops（仓库内）
-# 默认视觉路线走 Free-RPA 现有云端 AI 配置（%APPDATA%\free-rpa\ai-config.json，无需在本项目另存密钥）；
+# 默认视觉路线复用 DictaScript 现有云端 AI 配置（本机用户数据目录的 ai-config.json，无需在本项目另存密钥）；
 # 可选本地 VLM（Ollama / LM Studio / llama.cpp 等）需用户自行运行，且只允许 loopback。
 pillow>=10
 pywebview>=6.2.1

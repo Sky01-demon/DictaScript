@@ -64,7 +64,7 @@ export function startPageHtml(base: string = 'http://127.0.0.1:27419'): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Free-RPA 拾取浏览器</title>
+<title>DictaScript 拾取浏览器</title>
 <style>${BASE_STYLE}</style>
 </head>
 <body>
@@ -72,8 +72,8 @@ export function startPageHtml(base: string = 'http://127.0.0.1:27419'): string {
   <div class="brandrow">
     ${LOGO_SVG(44)}
     <div>
-      <h1>Free-RPA 拾取浏览器</h1>
-      <div class="sub">Free-RPA 专用的元素拾取浏览器 · 插件已随浏览器加载，不需要安装或手动启用</div>
+      <h1>DictaScript 拾取浏览器</h1>
+      <div class="sub">DictaScript 专用的元素拾取浏览器 · 插件已随浏览器加载，不需要安装或手动启用</div>
     </div>
     <span id="bridgeStatus" class="pill wait">○ 正在检测插件…</span>
   </div>
@@ -95,11 +95,11 @@ export function startPageHtml(base: string = 'http://127.0.0.1:27419'): string {
 
   <div class="card">
     <h2>怎么拾取元素</h2>
-    <p class="hint">拾取就是「在网页上点一下你要操作的元素」，Free-RPA 会自动生成稳定的定位器并填进组件里。</p>
+    <p class="hint">拾取就是「在网页上点一下你要操作的元素」，DictaScript 会自动生成稳定的定位器并填进组件里。</p>
     <ol class="steps">
       <li><span class="num">1</span><div><b>打开目标网页</b><br><span>在上面输入网址，或在右上角地址栏直接访问。</span></div></li>
-      <li><span class="num">2</span><div><b>开始拾取</b><br><span>点击浏览器右上角的 <b>蓝色靶心图标</b>（如图标没显示，点地址栏右边的「扩展」拼图找到「Free-RPA 元素拾取器」）；也可以回到 Free-RPA 里点「拾取元素」自动触发。</span></div></li>
-      <li><span class="num">3</span><div><b>在网页上单击目标元素</b><br><span>鼠标移到元素上会出现高亮框，单击一下，定位器就会自动发送回 Free-RPA。</span></div></li>
+      <li><span class="num">2</span><div><b>开始拾取</b><br><span>点击浏览器右上角的 <b>蓝色靶心图标</b>（如图标没显示，点地址栏右边的「扩展」拼图找到「DictaScript 元素拾取器」）；也可以回到 DictaScript 里点「拾取元素」自动触发。</span></div></li>
+      <li><span class="num">3</span><div><b>在网页上单击目标元素</b><br><span>鼠标移到元素上会出现高亮框，单击一下，定位器就会自动发送回 DictaScript。</span></div></li>
       <li><span class="num">4</span><div><b>取消 / 重来</b><br><span>按 <kbd>Esc</kbd> 退出拾取；再点一次靶心图标即可重新开始。</span></div></li>
     </ol>
   </div>
@@ -120,7 +120,7 @@ export function startPageHtml(base: string = 'http://127.0.0.1:27419'): string {
         if (j && (j.waiters > 0 || j.connected)) setPill('ok', '● 插件已连接 · 可以拾取');
         else setPill('wait', '○ 插件正在启动…');
       })
-      .catch(function () { setPill('bad', '○ 正在等待 Free-RPA 启动'); });
+      .catch(function () { setPill('bad', '○ 正在等待 DictaScript 启动'); });
   }
   refresh();
   setInterval(refresh, 1500);
@@ -150,7 +150,7 @@ export function demoPageHtml(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>示例页面 · Free-RPA 拾取浏览器</title>
+<title>示例页面 · DictaScript 拾取浏览器</title>
 <style>${BASE_STYLE}
   .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 14px; }
   .tile { background: var(--elev); border: 1px solid rgba(255,255,255,.06); border-radius: 12px; padding: 14px; }
@@ -204,7 +204,7 @@ export function demoPageHtml(): string {
         </ul>
       </div>
     </div>
-    <div class="tip">💡 拾取后回到 Free-RPA：在属性面板里可以看到生成的元素对象，后续组件直接引用它即可。按 <kbd>Esc</kbd> 取消拾取。</div>
+<div class="tip">💡 拾取后回到 DictaScript：在属性面板里可以看到生成的元素对象，后续组件直接引用它即可。按 <kbd>Esc</kbd> 取消拾取。</div>
   </div>
 </div>
 </body>

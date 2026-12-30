@@ -7,7 +7,7 @@
 @tailwind utilities;
 
 /* ============================================================================
- * Free-RPA 设计系统
+ * DictaScript 设计系统
  *
  * 颜色全部来自 CSS 变量（--bg-* / --border* / --text-* / --accent …），
  * 变量在 src/theme/palette.ts 里按「浅色 / 深色」两套定义，启动时注入 :root。

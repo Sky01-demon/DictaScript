@@ -3,7 +3,7 @@ import { ActivityDefinition } from '../types';
 /**
  * 桌面元素（UIA）与窗口控制组件。
  *
- * 这些组件只在 Free-RPA Next（Tauri 2 + Python 后端）里可用；Electron 版组件库里会隐藏它们。
+ * 这些组件只在 DictaScript（Tauri 2 + Python 后端）里可用；Electron 版组件库里会隐藏它们。
  * 元素字段（type: 'desktopElement'）引用元素库里的桌面元素对象（elementId），
  * 也可以把 UIA 描述符直接内联写在 config.element 上（供 AI 生成流程/导入使用）。
  */

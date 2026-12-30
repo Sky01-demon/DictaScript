@@ -1,5 +1,5 @@
 /**
- * Free-RPA Next（Tauri 2 + tauri-plugin-py-runtime）兼容层。
+ * DictaScript（Tauri 2 + tauri-plugin-py-runtime）兼容层。
  *
  * 目的：让现有 React 编辑器（原本只认 window.electronAPI）在 Tauri 壳里直接跑起来。
  *  - window.electronAPI：旧 IPC 的兼容实现。文件/系统/对话框/键鼠/窗口/截图走 Python 后端；
@@ -631,5 +631,5 @@ export function installTauriBridge(): void {
 
   (window as any).electronAPI = electronAPI;
   (window as any).rpaNext = rpaNext;
-  console.log('[free-rpa] Tauri 兼容层已安装（electronAPI + rpaNext）');
+  console.log('[dictascript] Tauri 兼容层已安装（electronAPI + rpaNext）');
 }

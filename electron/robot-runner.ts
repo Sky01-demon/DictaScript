@@ -16,7 +16,8 @@ import * as path from 'path';
 
 export const ROBOT_FILE_NAME = 'robot.json';
 export const ROBOT_LOG_NAME = 'robot.log';
-export const ROBOT_FORMAT = 'free-rpa-robot';
+export const ROBOT_FORMAT = 'dictascript-robot';
+const LEGACY_ROBOT_FORMAT = 'free-rpa-robot';
 
 export interface RobotBundle {
   format: string;
@@ -93,9 +94,9 @@ function walkFiles(dir: string, skipDir: string | null, out: string[], depth = 0
 
 /**
  * 便携导出的复制计划（纯函数，可无 GUI 自测）：源目录 → 目标目录的逐文件映射；
- * exe 从 `Free-RPA.exe` 改名成 `<机器人名>.exe`，其余保持相对路径。
+ * exe 从 `DictaScript.exe` 改名成 `<机器人名>.exe`，其余保持相对路径。
  */
-export function planPortableCopy(srcDir: string, targetDir: string, exeName = 'Free-RPA.exe'): CopyPlanEntry[] {
+export function planPortableCopy(srcDir: string, targetDir: string, exeName = 'DictaScript.exe'): CopyPlanEntry[] {
   const files: string[] = [];
   walkFiles(srcDir, targetDir, files);
   const plan: CopyPlanEntry[] = [];
@@ -142,7 +143,7 @@ export function normalizeRobotBundle(raw: string): { name: string; workflow: any
   } catch (err: any) {
     throw new Error(`机器人文件不是合法的 JSON：${err.message}`);
   }
-  if (json && json.format === ROBOT_FORMAT && json.workflow) {
+  if (json && (json.format === ROBOT_FORMAT || json.format === LEGACY_ROBOT_FORMAT) && json.workflow) {
     return { name: String(json.name || '我的机器人'), workflow: json.workflow };
   }
   if (!json || !Array.isArray(json.nodes)) {
@@ -184,7 +185,7 @@ export function buildPortableRobot(opts: {
     return { ok: false, error: `目标已存在：${outDir}\n换个名字，或先把那个文件夹删掉。` };
   }
   if (!fs.existsSync(path.join(opts.srcDir, 'resources', 'app.asar'))) {
-    return { ok: false, error: '当前不是打包版程序，导出不了便携运行器（请在安装好的 Free-RPA.exe 里用这个功能）' };
+    return { ok: false, error: '当前不是打包版程序，导出不了便携运行器（请在安装好的 DictaScript.exe 里用这个功能）' };
   }
   const exeName = opts.exeName || path.basename(app.getPath('exe'));
   const plan = planPortableCopy(opts.srcDir, outDir, exeName);
@@ -250,7 +251,7 @@ export class RobotSession {
 
   /** 启动登记：robot.log 第一行就写清「哪个版本、跑的是哪个机器人」 */
   startLog(): void {
-    this.appendLog(`[info] Free-RPA v${app.getVersion()} 机器人「${this.name}」开始运行`);
+    this.appendLog(`[info] DictaScript v${app.getVersion()} 机器人「${this.name}」开始运行`);
   }
 
   appendLog(line: string): void {
@@ -265,7 +266,7 @@ export class RobotSession {
     this.win = new BrowserWindow({
       width: 960,
       height: 680,
-      title: `Free-RPA 机器人 - ${this.name}`,
+      title: `DictaScript 机器人 - ${this.name}`,
       backgroundColor: '#1e1e1e',
       icon: path.join(__dirname, '../public/icon.ico'),
       webPreferences: {
@@ -295,7 +296,7 @@ export class RobotSession {
     if (this.autoClose) {
       setTimeout(() => app.exit(success ? 0 : 1), 200);
     } else if (this.win && !this.win.isDestroyed()) {
-      this.win.setTitle(`Free-RPA 机器人 - ${this.name}（${success ? '运行成功' : '运行失败'}）`);
+      this.win.setTitle(`DictaScript 机器人 - ${this.name}（${success ? '运行成功' : '运行失败'}）`);
     }
   }
 }

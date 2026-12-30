@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Python = "",
   [string]$Target = ""
 )
@@ -21,7 +21,7 @@ if (-not $Python) {
   }
 }
 if (-not $Python -or -not (Test-Path -LiteralPath $Python)) {
-  throw "未找到 Python 3.12。OCR 可选组件与 Free-RPA 内置 Python 3.12 匹配，请先安装 Python 3.12，或 -Python 指定 python.exe。"
+throw "未找到 Python 3.12。OCR 可选组件与 DictaScript 内置 Python 3.12 匹配，请先安装 Python 3.12，或 -Python 指定 python.exe。"
 }
 Write-Host "[optional-ocr] Python = $Python"
 Write-Host "[optional-ocr] target = $Target"
@@ -30,5 +30,5 @@ $mirror = if ($env:PIP_INDEX_URL) { $env:PIP_INDEX_URL } else { "https://pypi.tu
 $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
 & $Python -m pip install --disable-pip-version-check --no-input --target $Target -i $mirror -r $req
 if ($LASTEXITCODE -ne 0) { throw "可选 OCR 组件安装失败，exit=$LASTEXITCODE" }
-Write-Host "[optional-ocr] 已安装到 $Target。重启 Free-RPA 后，image.ocr 会使用 ddddocr。"
+Write-Host "[optional-ocr] 已安装到 $Target。重启 DictaScript 后，image.ocr 会使用 ddddocr。"
 Write-Host "[optional-ocr] 可选组件不会进入默认安装包；不需要 OCR 时不安装。"

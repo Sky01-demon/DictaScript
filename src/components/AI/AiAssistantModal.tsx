@@ -90,7 +90,7 @@ function buildChatSystem(system: string, catalog: any[]): string {
 
 /**
  * 编辑器 AI 助手：对话 + 用自然语言生成流程并应用到画布。
- * 模型配置（Base URL / 模型 / Key）与工作台共用同一份本机配置（%APPDATA%/free-rpa/ai-config.json）。
+ * 模型配置（Base URL / 模型 / Key）与工作台共用同一份本机配置（用户数据目录中的 ai-config.json）。
  */
 const AiAssistantModal: React.FC<Props> = ({ open, onClose, launchVoiceAssistant, voiceLaunching }) => {
   const loadWorkflow = useWorkflowStore((s) => s.loadWorkflow);
@@ -379,7 +379,7 @@ const AiAssistantModal: React.FC<Props> = ({ open, onClose, launchVoiceAssistant
             语音操作屏幕 / 录制脚本
           </Button>
           <span className="rpa-help">
-            与工作台共用本机配置；Key 只保存在 <span className="rpa-mono">%APPDATA%\free-rpa\ai-config.json</span> 或环境变量里
+            与工作台共用本机配置；Key 只保存在本机用户数据目录的 <span className="rpa-mono">ai-config.json</span> 或环境变量里
           </span>
         </div>
         {showConfig && (

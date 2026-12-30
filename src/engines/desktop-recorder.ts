@@ -2,7 +2,7 @@
  * 把 Python 后端「全局桌面录制」的步骤转成流程节点 / 连线。
  *
  * 与旧的界面内录制（src/engines/recorder.ts）区别：
- *  - 旧录制只在 Free-RPA 窗口内抓 DOM 事件；
+ *  - 旧录制只在旧版窗口内抓 DOM 事件；
  *  - 全局录制由 Python 后端用 pynput 抓整个 Windows 桌面的鼠标/键盘，能直接录其他软件里的操作。
  *
  * 生成节点仍复用现有桌面组件（desktop.mouseClick / keyboard / hotkey / scroll / window 与 flow.wait），
@@ -32,7 +32,7 @@ function genId(prefix = 'n'): string {
 }
 
 function isOwnWindowTitle(title: string): boolean {
-  // DictaScript is the current visible brand; Free-RPA is kept for legacy window titles.
+// DictaScript is the current brand; legacy window titles remain supported.
   return title.includes('DictaScript') || title.includes('Free-RPA');
 }
 

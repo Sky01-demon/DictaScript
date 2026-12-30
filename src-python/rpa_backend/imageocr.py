@@ -63,7 +63,7 @@ def ocr_image(image_base64: str, language: str = "chi_sim+eng") -> dict[str, Any
     except Exception as exc:  # noqa: BLE001
         msg = f"{type(exc).__name__}: {str(exc)[:300]}"
         if "ddddocr" in str(exc) or "onnxruntime" in str(exc):
-            msg = "未安装可选 OCR 组件（ddddocr/onnxruntime）。请运行 scripts/install_optional_ocr.ps1 安装后重启 Free-RPA。原始错误：" + msg
+            msg = "未安装可选 OCR 组件（ddddocr/onnxruntime）。请运行 scripts/install_optional_ocr.ps1 安装后重启 DictaScript。原始错误：" + msg
         return {
             "ok": False, "text": "", "confidence": 0, "engine": "ddddocr",
             "error": msg,

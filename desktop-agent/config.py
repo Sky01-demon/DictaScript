@@ -1,8 +1,8 @@
-"""Configuration for the Free-RPA desktop agent.
+"""Configuration for the DictaScript desktop agent.
 
 Corrected 2026-12-17 after user feedback: the earlier build wrongly forced a
 local model because "数据不能上云" was about ERP audit data. Now:
-  * `model.route = "cloud"` (default): use the existing Free-RPA OpenAI-compatible
+  * `model.route = "cloud"` (default): use the existing DictaScript OpenAI-compatible
     AI config (`%APPDATA%\\free-rpa\\ai-config.json`). The configured model
     `deepseek-v4.1-flash-1214` accepts image inputs. The current screenshot is
     sent to that configured model ONLY when the user sends a vision instruction;
@@ -39,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
     # intranet: 只允许本机/内网地址；云端视觉/语音调用一律拒绝；模型/语音只能走 local 路线。
     "network": {"mode": "internet"},
     "model": {
-        "route": "cloud",                      # cloud (existing Free-RPA AI config) | local (loopback VLM)
+    "route": "cloud",                      # cloud (existing DictaScript AI config) | local (loopback VLM)
         "provider": "ollama",                 # ollama | openai_compatible (LM Studio / llama.cpp / vLLM 等)
         "base_url": "http://127.0.0.1:11434", # loopback only; non-local is rejected before any request
         "model": "qwen3-vl:2b-instruct",      # reference default from Opensky local benchmark

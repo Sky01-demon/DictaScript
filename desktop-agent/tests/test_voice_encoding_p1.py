@@ -61,7 +61,7 @@ class VoiceEncodingTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace")[-800:])
         text = r.stdout.decode("utf-8")  # must not raise
         self.assertIn("--dry-run", text)
-        self.assertIn("Free-RPA", text)
+        self.assertIn("DictaScript", text)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Safety gate for desktop-agent actions (pure, unit-testable, no Windows imports).
 
-Design goals (Freefall / OpenSky ideas, rewritten for Free-RPA):
+Design goals (Freefall / OpenSky ideas, rewritten for DictaScript):
   * high-risk work is NEVER silently auto-executed, even with auto_confirm;
   * loops of identical side-effecting actions are stopped (in-batch and across batches);
   * does not store typed text (signatures are sha256 only; categories/reasons are short).

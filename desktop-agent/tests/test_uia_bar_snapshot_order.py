@@ -51,7 +51,7 @@ def _fake_tree(hwnd: int, name: str) -> dict:
 
 class CaptureBarOrderTests(unittest.TestCase):
     def test_capture_skips_own_process_window_and_uses_next_zorder_window(self):
-        own_bar = {"hwnd": 111, "pid": os.getpid(), "title": "Free-RPA 浮条",
+        own_bar = {"hwnd": 111, "pid": os.getpid(), "title": "DictaScript 浮条",
                    "visible": True, "minimized": False, "bounds": {"width": 900, "height": 300}}
         target = {"hwnd": 222, "pid": 424242, "title": "TargetApp", "visible": True,
                   "minimized": False, "bounds": {"width": 800, "height": 600}}

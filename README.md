@@ -4,6 +4,12 @@ DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，�
 
 本仓库只包含两个产品：**DictaScript 自动化流程平台** 与 **DictaScript 语音助手**。
 
+## 下载安装
+
+- 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布，下载最新的 `DictaScript-Setup-0.9.0.exe`。
+- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台与语音助手；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供供旧版/独立使用。
+- 当前安装包未做正式 Authenticode 代码签名，Windows 可能显示未知发布者提示；校验值见对应 Release。
+
 ## 仓库结构
 
 | 路径 | 说明 |
@@ -86,10 +92,20 @@ python desktop-agent/build_voice_exe.py
 
 ## 隐私与安全
 
-- API Key、模型配置、用户数据与日志存放在用户目录（如 `%APPDATA%\free-rpa\`），不在仓库中；`.env`、私钥、本地配置、录制数据均被 `.gitignore` 排除。
+- API Key、模型配置、用户数据与日志存放在本机用户数据目录，不在仓库中；`.env`、私钥、本地配置、录制数据均被 `.gitignore` 排除。
 - 语音、模型与浏览器数据默认仅使用本机资源；使用云端模型时，仅发送完成当前指令所需的内容。
 - 高风险动作经过本机安全门确认；默认不会静默执行支付、凭据等敏感操作。
 - 本软件不包含遥测与云端数据上报逻辑。
+
+## 浏览器插件签名私钥
+
+`build-assets/extension-key.pem` 是浏览器插件的 CRX3 私有签名密钥，已被 `.gitignore` 排除、**不在仓库里**。全新克隆后不要复用别人的密钥：
+
+```powershell
+node scripts/gen-extension-key.cjs
+```
+
+把脚本打印的 `"key"` 写回 `browser-extension/manifest.json`；**插件签名私钥与 `manifest.key` 必须同源**，否则桌面版会拒绝打包（浏览器报 `Invalid key`）。扩展 ID 由公钥派生，更换密钥会改变扩展 ID。不要把生成的 `.pem`、CRX 或 `build-assets/` 提交到版本库。
 
 ## 许可证
 

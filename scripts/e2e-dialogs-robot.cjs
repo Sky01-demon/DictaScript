@@ -521,7 +521,7 @@ const main = async () => {
   check('导出目录里就是改名后的 exe', path.basename(exported.exePath) === `${ROBOT_NAME}.exe` && fs.existsSync(exported.exePath));
   check('导出目录里有运行时（resources/app.asar）', fs.existsSync(path.join(exported.outDir, 'resources', 'app.asar')));
   const bundle = JSON.parse(fs.readFileSync(path.join(exported.outDir, 'robot.json'), 'utf-8'));
-  check('robot.json 是机器人格式且带着这条流程', bundle.format === 'free-rpa-robot' && Array.isArray(bundle.workflow?.nodes) && bundle.workflow.nodes.length === 3, JSON.stringify({ format: bundle.format, name: bundle.name, nodes: bundle.workflow?.nodes?.length }));
+  check('robot.json 是机器人格式且带着这条流程', bundle.format === 'dictascript-robot' && Array.isArray(bundle.workflow?.nodes) && bundle.workflow.nodes.length === 3, JSON.stringify({ format: bundle.format, name: bundle.name, nodes: bundle.workflow?.nodes?.length }));
   // files 里多算了一个新写的 robot.json；同盘导出应当几乎全硬链接，跨盘（不同盘符）则无法硬链接、应几乎全走真复制
   const sameDrive = path.parse(path.dirname(EXE)).root.toLowerCase() === path.parse(EXPORT_PARENT).root.toLowerCase();
   const hardlinkOk = sameDrive

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 运行 Free-RPA Next 的 Python 后端测试（真实窗口：charmap / Tk / 本机 mock AI）。
+ * 运行 DictaScript 的 Python 后端测试（真实窗口：charmap / Tk / 本机 mock AI）。
  *
  * 用法：node scripts/tauri-test.mjs
  * 可选：node scripts/tauri-test.mjs --ui  （顺便构建 Tauri 工作台前端并做类型检查）

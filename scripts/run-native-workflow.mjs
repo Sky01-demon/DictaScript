@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless runner for a Free-RPA native workflow JSON on Windows.
+ * Headless runner for a DictaScript native workflow JSON on Windows.
  *
  *   node scripts/run-native-workflow.mjs <workflow.json> [--var name=value ...] [--python <venv-python>]
  *   node scripts/run-native-workflow.mjs <workflow.json> --dry-run

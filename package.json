@@ -1,7 +1,7 @@
 {
-  "name": "free-rpa",
+  "name": "dictascript",
   "version": "0.9.0",
-  "description": "Free-RPA - 可视化流程自动化平台",
+  "description": "DictaScript - 可视化流程自动化平台",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",

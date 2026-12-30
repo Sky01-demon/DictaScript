@@ -1,4 +1,4 @@
-"""Free-RPA Next Python 后端测试（在真实桌面窗口上跑，不依赖 Tauri 壳）。
+"""DictaScript Python 后端测试（在真实桌面窗口上跑，不依赖 Tauri 壳）。
 
 运行：src-python/.venv/Scripts/python.exe -m unittest discover -s tests -v
 """
@@ -958,7 +958,7 @@ class NotifyFlowTests(unittest.TestCase):
 
     def test_notify_returns_bool(self):
         # 通知是系统行为（可能被系统设置关掉）；这里只验证不抛异常、返回布尔
-        r = sysops.notify("Free-RPA 测试", "自动化测试通知")
+        r = sysops.notify("DictaScript 测试", "自动化测试通知")
         self.assertIsInstance(r, bool)
 
 
@@ -1411,7 +1411,7 @@ class SchedulerTests(unittest.TestCase):
         log_path = os.path.join(logs["dir"], entry["file"])
         with open(log_path, "r", encoding="utf-8") as fh:
             content = fh.read()
-        self.assertIn("Free-RPA 定时任务运行日志", content)
+        self.assertIn("DictaScript 定时任务运行日志", content)
         self.assertIn("任务: 手动任务", content)
         self.assertIn("[info] 步骤一", content)
         self.assertIn("结果: 成功 | 运行成功", content)
@@ -1900,7 +1900,7 @@ class CommandRegistrationTests(unittest.TestCase):
             # SDK 内部结构不稳定时退化为只检查 app.info 可调用
             pass
         info = backend_main.app_info()
-        self.assertEqual(info["name"], "Free-RPA Next")
+        self.assertEqual(info["name"], "DictaScript")
         self.assertIn("uia", info["capabilities"])
         self.assertIn("uia.tree", info["commands"])
         self.assertIn("uia.pickAtCursor", info["commands"])

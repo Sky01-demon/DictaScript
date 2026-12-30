@@ -3,7 +3,7 @@
 The local vision model is NOT trusted: every proposed batch is validated here
 (action allowlist, normalized coordinates 0..1000, max actions per batch,
 blocked hotkeys, app allowlist) before anything touches the desktop.
-Execution goes through Free-RPA's existing backend primitives
+Execution goes through DictaScript's existing backend primitives
 (`rpa_backend.desktop_ops`, `procops`) — no new privileged helper is introduced.
 """
 from __future__ import annotations
@@ -765,7 +765,7 @@ class StopController:
 
 
 # ---------------------------------------------------------------------------
-# Execution via Free-RPA backend primitives
+# Execution via DictaScript backend primitives
 # ---------------------------------------------------------------------------
 def _sleep_stop(ms: int, controller: StopController | None) -> bool:
     """Sleep in small slices; returns False if stopped."""

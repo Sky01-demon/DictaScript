@@ -196,7 +196,7 @@ export class PickBridge {
       waiter = this.takeWaiter(opts.hintUrl);
     }
     if (!waiter) {
-      return { ok: false, noClient: true, error: '拾取插件未连接：请在浏览器扩展页确认「Free-RPA 元素拾取器」已启用，并保持至少一个网页标签打开' };
+      return { ok: false, noClient: true, error: '拾取插件未连接：请在浏览器扩展页确认「DictaScript 元素拾取器」已启用，并保持至少一个网页标签打开' };
     }
     const id = waiter.id;
     const requestId = `cmd_${++this.seq}`;

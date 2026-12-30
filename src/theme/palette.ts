@@ -1,5 +1,5 @@
 /**
- * Free-RPA 设计令牌：浅色 / 深色两套，单一来源。
+ * DictaScript 设计令牌：浅色 / 深色两套，单一来源。
  *
  * 这里是唯一写颜色的地方 —— CSS 变量在启动时由 applyThemeTokens 注入到 :root，
  * antd 的主题由 buildAntdTheme 从同一份令牌推导。所以 index.css 和各个组件里

@@ -16,7 +16,7 @@ import time
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _OUT_LIMIT = 16 * 1024 * 1024
-_TRUNC_NOTE = "\n[Free-RPA] 输出超过 16MB，已截断（只保留前 16MB）"
+_TRUNC_NOTE = "\n[DictaScript] 输出超过 16MB，已截断（只保留前 16MB）"
 
 _detect_cache: dict[str, dict] = {}
 
@@ -421,7 +421,7 @@ def run(req: dict | None = None) -> dict:
         stderr = res.get("stderr", "")
         if timed_out:
             error = f"执行超时（{round(timeout_ms / 1000)} 秒，已强制结束）"
-            stderr = (stderr + "\n[Free-RPA] 执行超时，进程已结束").strip()
+            stderr = (stderr + "\n[DictaScript] 执行超时，进程已结束").strip()
         elif res.get("error"):
             error = str(res["error"])
         out = dict(res)

@@ -1,5 +1,5 @@
 /**
- * AI 组件执行器：调用 Free-RPA Next 的 Python 后端（OpenAI 兼容接口）。
+ * AI 组件执行器：调用 DictaScript 的 Python 后端（OpenAI 兼容接口）。
  * Key 由用户在「AI 助手 / 模型配置」里本地设置，或环境变量提供；执行器不接触 Key 本身。
  */
 import { getNextApi } from '../../utils/runtime';

@@ -276,7 +276,7 @@ const main = async () => {
   check('日志文件真的写到磁盘上了', !!run1 && fs.existsSync(path.join(logs1.dir, run1.file)), run1Path);
   const content = run1 ? await js(page, `window.electronAPI.scheduler.readLog(${JSON.stringify(run1Path.replace(/\\/g, '/'))})`) : null;
   const run1Text = String(content?.content || '');
-  check('日志头写明任务名与流程文件', run1Text.includes('==== Free-RPA 定时任务运行日志 ====') && run1Text.includes(TASK_NAME) && run1Text.includes(flowPath.split(/[\\/]/).pop()), (run1Text.match(/任务: [^\n]*/) || [''])[0]);
+  check('日志头写明任务名与流程文件', run1Text.includes('==== DictaScript 定时任务运行日志 ====') && run1Text.includes(TASK_NAME) && run1Text.includes(flowPath.split(/[\\/]/).pop()), (run1Text.match(/任务: [^\n]*/) || [''])[0]);
   check('逐行日志逐条落盘（时间戳 + 原样一行）', run1Text.includes('定时任务开始跑') && run1Text.includes(`答案：${ANSWER}`), (run1Text.match(/定时任务开始跑[^\n]*/) || [''])[0]);
   check('日志尾是结论：成功', /结果: 成功/.test(run1Text) && /耗时: /.test(run1Text), (run1Text.match(/结果: [^\n]*/) || [''])[0]);
   const outside = await js(page, `window.electronAPI.scheduler.readLog('C:/Windows/win.ini')`);
@@ -354,7 +354,7 @@ const main = async () => {
   })()`);
   await sleep(900);
   const preText = await js(page, `(() => { const p = document.querySelector('.ant-modal pre'); return p ? p.textContent : null; })()`);
-  check('点一条运行记录能读出日志正文（头部 + 结论）', !!runRowClicked && /==== Free-RPA 定时任务运行日志 ====/.test(preText || '') && /尝试: 第 3\/3 次/.test(preText || '') && /结果: 失败/.test(preText || ''), String(preText || '').replace(/\s+/g, ' ').slice(0, 90));
+  check('点一条运行记录能读出日志正文（头部 + 结论）', !!runRowClicked && /==== DictaScript 定时任务运行日志 ====/.test(preText || '') && /尝试: 第 3\/3 次/.test(preText || '') && /结果: 失败/.test(preText || ''), String(preText || '').replace(/\s+/g, ' ').slice(0, 90));
   await js(page, `(() => {
     const m = __ui.modalContaining('运行日志 · ' + ${JSON.stringify(RETRY_NAME)});
     const close = m && Array.from(m.querySelectorAll('button')).find((b) => b.querySelector('.anticon-close'));

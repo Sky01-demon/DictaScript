@@ -1,4 +1,4 @@
-// Free-RPA Next —— 自签名测试用的 signtool 代理（仅本机测试，不用于正式发布）。
+// DictaScript —— 自签名测试用的 signtool 代理（仅本机测试，不用于正式发布）。
 //
 // 背景：Tauri bundler 在 NSIS 打包阶段会直接调用 signtool.exe（即使配置了 signCommand 也会先 verify），
 // 而本机没有安装 Windows SDK（没有 signtool.exe）；这里用系统自带的 .NET Framework csc.exe 编译一个
@@ -61,7 +61,7 @@ class Program
                 }
                 string script = Environment.GetEnvironmentVariable("RPA_SIGNTOOL_SHIM_SCRIPT");
                 string subject = Environment.GetEnvironmentVariable("RPA_SIGNTOOL_SHIM_SUBJECT");
-                if (string.IsNullOrEmpty(subject)) subject = "CN=Free-RPA Next (Test)";
+                if (string.IsNullOrEmpty(subject)) subject = "CN=DictaScript (Test)";
                 if (string.IsNullOrEmpty(script) || !File.Exists(script))
                 {
                     Console.Error.WriteLine("signtool-shim: RPA_SIGNTOOL_SHIM_SCRIPT not set or missing: " + script);

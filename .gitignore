@@ -66,7 +66,7 @@ coverage/
 __pycache__/
 *.py[cod]
 
-# === Free-RPA Next（Tauri 2 + Python 后端）===
+# === DictaScript（Tauri 2 + Python 后端）===
 .tauri-toolchain/
 src-python/.venv/
 src-python/dist/

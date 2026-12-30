@@ -1,5 +1,5 @@
 // Entry bundled by scripts/run-native-workflow.mjs (esbuild, Node, electron stub).
-// It runs a generated Free-RPA workflow with the REAL WorkflowEngine code; only the
+// It runs a generated DictaScript workflow with the REAL WorkflowEngine code; only the
 // Tauri IPC transport is replaced; the drag executor and TS bridge are unmodified.
 import { WorkflowEngine } from '../src/engines/execution-engine';
 import { installTauriBridge } from '../src/tauri/bridge';

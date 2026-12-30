@@ -1,4 +1,4 @@
-# Optional OCR add-on for Free-RPA (NOT bundled in the default installer).
+# Optional OCR add-on for DictaScript (NOT bundled in the default installer).
 # Installed into %APPDATA%\free-rpa\python-modules by install_optional_ocr.ps1.
 # Must match the bundled Python 3.12 ABI.
 ddddocr==1.6.1

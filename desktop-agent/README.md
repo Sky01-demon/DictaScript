@@ -44,7 +44,7 @@ Windows 上的独立语音桌面助手：语音/文字指令 → 识别与规划
 
 ## 配置与数据
 
-- 配置：`%APPDATA%\free-rpa\desktop-agent.json`（可用 `DESKTOP_AGENT_CONFIG` 覆盖）。`--show-config` 会递归遮蔽 `api_key`、`token`、`secret`、`password`、`authorization` 等字段，包括 `voice.cloud.api_key`；`model.api_key_env` 等环境变量名不会遮蔽。
+- 配置：默认保存在用户数据目录的 `desktop-agent.json`（可用 `DESKTOP_AGENT_CONFIG` 覆盖）。`--show-config` 会递归遮蔽 `api_key`、`token`、`secret`、`password`、`authorization` 等字段，包括 `voice.cloud.api_key`；`model.api_key_env` 等环境变量名不会遮蔽。
 - 数据：`DESKTOP_AGENT_DATA` 或用户目录 `rpa-agent-data`（旧配置里显式保存的 `data_dir` 仍优先）。`audit.jsonl`、截图、失败重试 WAV、`webui-error.log` 可能含敏感信息，请限制访问、定期清理，不要提交或上传。
 - 模型/云端：默认 `model.route=cloud` 复用主平台 `ai-config.json`；可切换 `local`（仅回环地址）。云端视觉会把截图、UIA 摘要、最近对话历史发送到所配置的模型服务；敏感环境请使用仅本地或不启用云端。
 

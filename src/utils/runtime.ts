@@ -2,7 +2,7 @@
  * 运行环境判断与 Next 能力入口。
  *
  * - Electron 桌面版：只有 window.electronAPI；
- * - Free-RPA Next（Tauri 2 + Python 后端）：除了兼容旧界面的 electronAPI 外，还有 window.rpaNext
+ * - DictaScript（Tauri 2 + Python 后端）：除了兼容旧界面的 electronAPI 外，还有 window.rpaNext
  *   （uia / window / recorder / ai 等新能力，直连 Python 后端）。
  */
 

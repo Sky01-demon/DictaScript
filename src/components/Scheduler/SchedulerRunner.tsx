@@ -3,7 +3,7 @@
  *
  * 为什么放主窗口而不是单独窗口：Next 的工作流引擎在渲染进程里（127 个组件的执行逻辑只有这一份），
  * 这里直接复用 WorkflowEngine，日志/结果回写 Python 调度器（schedule-logs 归档、重试、自动停用、通知）。
- * 与旧版一致，定时任务要求 Free-RPA 保持运行；同一时刻只跑一个任务（其余排队），避免多个流程同时抢键鼠/弹窗。
+ * 与旧版一致，定时任务要求 DictaScript 保持运行；同一时刻只跑一个任务（其余排队），避免多个流程同时抢键鼠/弹窗。
  */
 import React, { useEffect, useRef } from 'react';
 import { WorkflowEngine } from '../../engines/execution-engine';

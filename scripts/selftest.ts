@@ -501,12 +501,12 @@ async function testComponents() {
       },
     };
     try {
-      const w = await callExecutor('file.writeFile', { path: tmpFile, content: '你好 Free-RPA' });
+      const w = await callExecutor('file.writeFile', { path: tmpFile, content: '你好 DictaScript' });
       check('file.writeFile 成功', w.result.success === true);
       const content = await fsp.readFile(tmpFile, 'utf-8');
-      check('文件真实落盘', content === '你好 Free-RPA');
+      check('文件真实落盘', content === '你好 DictaScript');
       const r = await callExecutor('file.readFile', { path: tmpFile });
-      check('file.readFile 读回一致', r.result.content === '你好 Free-RPA', JSON.stringify(r.result));
+      check('file.readFile 读回一致', r.result.content === '你好 DictaScript', JSON.stringify(r.result));
       const bad = await callExecutor('file.readFile', { path: tmpFile + '.not-exist' });
       check('读不存在文件不崩溃', bad.result.content === null && bad.logs.some(l => l.includes('[error]')));
     } finally {
@@ -1153,7 +1153,7 @@ async function testPickServer() {
       // 拾取浏览器打开后的落地页：不能再是 about:blank 一片空白
       const startPage = await get('/start');
       check('/start 是使用说明页（输入网址 / 拾取步骤 / 插件状态）',
-        startPage.status === 200 && startPage.text.includes('Free-RPA 拾取浏览器')
+        startPage.status === 200 && startPage.text.includes('DictaScript 拾取浏览器')
         && startPage.text.includes('怎么拾取元素') && startPage.text.includes('bridge/status'),
         `HTTP ${startPage.status}`);
       const rootPage = await get('/');
@@ -2669,7 +2669,7 @@ async function testComponentFixes() {
   console.log('\n[53] 机器人：robot.json 解析 / 便携导出 / 运行器通道');
   {
     const flow = { name: '登录机器人', nodes: [node('start', 'start')], edges: [], variables: [], elements: [] };
-    const wrapped = JSON.stringify({ format: 'free-rpa-robot', version: 1, name: '登录机器人', exportedAt: 'x', workflow: flow });
+    const wrapped = JSON.stringify({ format: 'dictascript-robot', version: 1, name: '登录机器人', exportedAt: 'x', workflow: flow });
     const a = normalizeRobotBundle(wrapped);
     check('导出的 robot.json 解析出名字与流程', a.name === '登录机器人' && a.workflow.nodes.length === 1, a.name);
     check('直接喂编辑器保存的流程文件也能跑（兼容）', normalizeRobotBundle(JSON.stringify(flow)).workflow.nodes.length === 1);
@@ -2694,26 +2694,26 @@ async function testComponentFixes() {
     await fsp.rm(parent, { recursive: true, force: true });
     fs.mkdirSync(path.join(src, 'resources'), { recursive: true });
     fs.mkdirSync(path.join(src, 'locales'), { recursive: true });
-    fs.writeFileSync(path.join(src, 'Free-RPA.exe'), 'FAKE-EXE');
+    fs.writeFileSync(path.join(src, 'DictaScript.exe'), 'FAKE-EXE');
     fs.writeFileSync(path.join(src, 'resources', 'app.asar'), 'FAKE-ASAR');
     fs.writeFileSync(path.join(src, 'locales', 'zh-CN.pak'), 'FAKE-PAK');
-    fs.writeFileSync(path.join(src, 'Uninstall Free-RPA.exe'), 'FAKE-UNINSTALL');
+    fs.writeFileSync(path.join(src, 'Uninstall DictaScript.exe'), 'FAKE-UNINSTALL');
     fs.writeFileSync(path.join(src, 'app.asar.bak-20260922'), 'FAKE-BAK');
     fs.writeFileSync(path.join(src, 'robot.log'), 'old log');
     fs.mkdirSync(parent, { recursive: true });
     const exists = (p: string) => fs.existsSync(p);
 
-    const res = buildPortableRobot({ srcDir: src, parentDir: parent, name: '登录机器人', workflow: flow, exeName: 'Free-RPA.exe' });
+    const res = buildPortableRobot({ srcDir: src, parentDir: parent, name: '登录机器人', workflow: flow, exeName: 'DictaScript.exe' });
     check('导出成功并给出 exe 路径', res.ok && exists(res.exePath!), JSON.stringify(res));
     check('exe 按机器人名改名（双击它就跑这条流程）', path.basename(res.exePath!) === '登录机器人.exe', String(res.exePath));
     check('运行环境一起带走（resources / locales）', exists(path.join(res.outDir!, 'resources', 'app.asar')) && exists(path.join(res.outDir!, 'locales', 'zh-CN.pak')));
-    check('卸载程序 / 备份 / 旧日志不带走', !exists(path.join(res.outDir!, 'Uninstall Free-RPA.exe')) && !exists(path.join(res.outDir!, 'app.asar.bak-20260922')) && !exists(path.join(res.outDir!, 'robot.log')));
+    check('卸载程序 / 备份 / 旧日志不带走', !exists(path.join(res.outDir!, 'Uninstall DictaScript.exe')) && !exists(path.join(res.outDir!, 'app.asar.bak-20260922')) && !exists(path.join(res.outDir!, 'robot.log')));
     check('同盘导出用硬链接（不重复占盘）', (res.hardlinked || 0) >= 3, String(res.hardlinked));
     const round = normalizeRobotBundle(fs.readFileSync(path.join(res.outDir!, 'robot.json'), 'utf-8'));
     check('robot.json 里就是这条流程', round.name === '登录机器人' && round.workflow.nodes.length === 1);
-    const again = buildPortableRobot({ srcDir: src, parentDir: parent, name: '登录机器人', workflow: flow, exeName: 'Free-RPA.exe' });
+    const again = buildPortableRobot({ srcDir: src, parentDir: parent, name: '登录机器人', workflow: flow, exeName: 'DictaScript.exe' });
     check('同名目录已存在时拒绝（不覆盖用户文件）', again.ok === false && (again.error || '').includes('目标已存在'), JSON.stringify(again));
-    const notPacked = buildPortableRobot({ srcDir: path.join(src, 'locales'), parentDir: parent, name: 'x', workflow: flow, exeName: 'Free-RPA.exe' });
+    const notPacked = buildPortableRobot({ srcDir: path.join(src, 'locales'), parentDir: parent, name: 'x', workflow: flow, exeName: 'DictaScript.exe' });
     check('开发模式目录不会被当成打包版导出', notPacked.ok === false && (notPacked.error || '').includes('不是打包版程序'), JSON.stringify(notPacked));
     await fsp.rm(src, { recursive: true, force: true });
     await fsp.rm(parent, { recursive: true, force: true });
@@ -3483,7 +3483,7 @@ check('组件总数 129（含新增的 desktop.mouseDrag）', allActivities.leng
         `len=${bigOut.stdout.length} 替换字符=${bigOut.stdout.includes('\uFFFD')}`);
       const truncOut = await runProcess(process.execPath, ['-e', "process.stdout.write('x'.repeat(17 * 1024 * 1024))"], { timeoutMs: 60000 });
       check('超过 16MB 的输出会截断、并如实写明（不假装拿到全部）',
-        truncOut.stdout.length <= 16 * 1024 * 1024 + 200 && /\[Free-RPA\] 输出超过 16MB，已截断/.test(truncOut.stdout) && truncOut.exitCode === 0,
+        truncOut.stdout.length <= 16 * 1024 * 1024 + 200 && /\[DictaScript\] 输出超过 16MB，已截断/.test(truncOut.stdout) && truncOut.exitCode === 0,
         `len=${truncOut.stdout.length}`);
       const echoOut = await runProcess(process.execPath, ['-e', "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(s.toUpperCase()))"], { timeoutMs: 60000, stdin: '中文abc' });
       check('stdin 传参走 UTF-8（「调用自定义模块」的 JSON 参数靠它）', echoOut.stdout === '中文ABC', JSON.stringify(echoOut.stdout));

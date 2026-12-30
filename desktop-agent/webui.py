@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Modern WebView2 floating bar for Free-RPA desktop agent.
+"""Modern WebView2 floating bar for DictaScript desktop agent.
 
 Uses pywebview (Edge WebView2) with a local, self-contained HTML/CSS/JS UI.
 The HTML/CSS/JS never calls the network directly; all model calls go through the
 Python API in this module and the existing DesktopAgent / model_client.
 
-Model route (corrected 2026-12-17): default is the existing Free-RPA cloud AI
+Model route (corrected 2026-12-17): default is the existing DictaScript cloud AI
 config (the configured model accepts images). A loopback-only local route is
 still available and selectable in the settings panel. A screenshot is captured
 only when the user sends a vision instruction.
@@ -1174,7 +1174,7 @@ class DesktopWebApi:
             return {"ok": False, "error": str(exc)[:300]}
 
     def set_cloud_model(self, model: str) -> dict[str, Any]:
-        """把下拉框选中的模型 ID 写回共享的 Free-RPA AI 配置（只写 model，不碰 Key）。"""
+        """把下拉框选中的模型 ID 写回共享的 DictaScript AI 配置（只写 model，不碰 Key）。"""
         model = str(model or "").strip()
         if not model:
             return {"ok": False, "error": "模型 ID 不能为空"}

@@ -1,6 +1,6 @@
 {
-  "appId": "com.freerpa.desktop",
-  "productName": "Free-RPA",
+  "appId": "com.dictascript.desktop",
+  "productName": "DictaScript",
   "directories": {
     "output": "release"
   },
@@ -23,7 +23,7 @@
     "allowElevation": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Free-RPA"
+    "shortcutName": "DictaScript"
   },
   "mac": {
     "target": "dmg",

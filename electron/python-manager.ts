@@ -242,7 +242,7 @@ export function runProcess(
     let stderr = '';
     let outTruncated = false;
     let errTruncated = false;
-    const TRUNC_NOTE = '\n[Free-RPA] 输出超过 16MB，已截断（只保留前 16MB）';
+    const TRUNC_NOTE = '\n[DictaScript] 输出超过 16MB，已截断（只保留前 16MB）';
     const finish = (r: Omit<ProcessResult, 'durationMs'>) => {
       if (settled) return;
       settled = true;
@@ -488,7 +488,7 @@ export async function pythonRun(req: PythonRunRequest) {
       command,
       scriptFile,
       error: res.timedOut ? `执行超时（${Math.round(timeoutMs / 1000)} 秒，已强制结束）` : res.error,
-      stderr: res.timedOut ? `${res.stderr}\n[Free-RPA] 执行超时，进程已结束`.trim() : res.stderr,
+      stderr: res.timedOut ? `${res.stderr}\n[DictaScript] 执行超时，进程已结束`.trim() : res.stderr,
     };
   } finally {
     if (tempFile) { try { fs.unlinkSync(tempFile); } catch { /* ignore */ } }

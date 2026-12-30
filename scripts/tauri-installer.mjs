@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Free-RPA Next Windows 安装包（NSIS）构建脚本。
+ * DictaScript Windows 安装包（NSIS）构建脚本。
  *
  * 前置：已执行过 `node scripts/tauri-build.mjs --release`（生成加固运行时与 release 壳）。
  * 用法：
@@ -14,8 +14,8 @@
  *   node scripts/tauri-installer.mjs --untrust-self-signed         # 撤销测试根信任（可逆）
  *   node scripts/tauri-installer.mjs --remove-self-signed-cert     # 撤销信任并删除测试证书（Cert:\CurrentUser\My）
  *
- * 正式产物：release-tauri/Free-RPA-Next-Setup-<version>.exe（默认不签名；正式证书签名方式见 docs）。
- * 自签名产物（忽略项，仅测试）：release-tauri/selfsigned/Free-RPA-Next-Setup-<version>-selfsigned.exe
+ * 正式产物：release-tauri/DictaScript-Setup-<version>.exe（默认不签名）。
+ * 自签名产物（忽略项，仅测试）：release-tauri/selfsigned/DictaScript-Setup-<version>-selfsigned.exe
  */
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -47,7 +47,7 @@ const certScript = path.join(repo, 'scripts', 'selfsigned-cert.ps1');
 const signScript = path.join(repo, 'scripts', 'sign-selfsigned.ps1');
 const selfSignedDir = path.join(repo, 'release-tauri', 'selfsigned');
 const signConfigPath = path.join(repo, 'src-tauri', '.selfsigned.sign.conf.json');
-const CERT_SUBJECT = 'CN=Free-RPA Next (Test)';
+const CERT_SUBJECT = 'CN=DictaScript (Test)';
 const shimSrc = path.join(repo, 'scripts', 'tools', 'signtool-shim.cs');
 const shimPath = path.join(assetsDir, 'signtool-shim.exe');
 let selfSignedTimestamp = 'http://timestamp.digicert.com';
@@ -127,7 +127,7 @@ for (const name of ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.ico']) {
 }
 
 // ---------- 1. 前置产物检查 ----------
-const releaseExe = path.join(repo, 'release-tauri', 'Free-RPA-Next.exe');
+const releaseExe = path.join(repo, 'release-tauri', 'DictaScript.exe');
 const wvLoader = path.join(repo, 'release-tauri', 'WebView2Loader.dll');
 const runtimeExe = path.join(repo, 'src-python', 'dist', 'runtime', 'runtime.exe');
 const voiceExe = path.join(repo, 'release-voice', 'DictaScript-Voice', 'DictaScript 语音助手.exe');
@@ -158,7 +158,7 @@ if (!fs.existsSync(tauriCli)) fail('未安装 @tauri-apps/cli：请先运行 npm
 let certInfo = null;
 if (selfSigned) {
   fs.mkdirSync(selfSignedDir, { recursive: true });
-  const cerPath = path.join(selfSignedDir, 'Free-RPA-Next-Test.cer');
+  const cerPath = path.join(selfSignedDir, 'DictaScript-Test.cer');
   certInfo = psAction('ensure', ['-OutCer', cerPath]);
   console.log('\n[tauri-installer] 自签名测试证书：');
   console.log(`  主题：${certInfo.subject}`);
@@ -242,7 +242,7 @@ if (selfSigned) {
 // ---------- 3. 收集安装包 ----------
 const conf = JSON.parse(fs.readFileSync(path.join(repo, 'src-tauri', 'tauri.conf.json'), 'utf-8'));
 const version = String(conf.version || '0.0.0');
-const product = String(conf.productName || 'Free-RPA Next');
+const product = String(conf.productName || 'DictaScript');
 const candidates = [
   path.join(targetDir, 'release', 'bundle', 'nsis'),
   path.join(repo, 'src-tauri', 'target', 'release', 'bundle', 'nsis'),
@@ -261,14 +261,14 @@ if (!built) fail(`打包完成但没找到 NSIS 安装包（检查 ${candidates.
 
 if (selfSigned) {
   // 自签名测试产物单独放 release-tauri/selfsigned/，不覆盖正式（未签名）安装包
-  const outName = `Free-RPA-Next-Setup-${version}-selfsigned.exe`;
+  const outName = `DictaScript-Setup-${version}-selfsigned.exe`;
   const outPath = path.join(selfSignedDir, outName);
   fs.copyFileSync(built, outPath);
-  const signedAppSrc = path.join(targetDir, 'release', 'free-rpa-next.exe');
-  const signedAppDst = path.join(selfSignedDir, 'Free-RPA-Next-selfsigned.exe');
+  const signedAppSrc = path.join(targetDir, 'release', 'dictascript.exe');
+  const signedAppDst = path.join(selfSignedDir, 'DictaScript-selfsigned.exe');
   if (fs.existsSync(signedAppSrc)) {
     fs.copyFileSync(signedAppSrc, signedAppDst);
-    // 观察：Tauri NSIS 打包结束后会把 target/release/free-rpa-next.exe 还原成未签名版本
+    // 观察：Tauri NSIS 打包结束后会把 target/release/dictascript.exe 还原成未签名版本
     //（安装包里的应用 exe 是已签名的）；便携测试 exe 这里单独再签一次，避免拿到的副本没有签名。
     const appSign = spawnSync(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', signScript, signedAppDst, '-Subject', CERT_SUBJECT, '-TimestampUrl', selfSignedTimestamp], { encoding: 'utf-8', windowsHide: true, env: process.env });
     if (appSign.status !== 0) fail(`便携测试 exe 补签失败：${(appSign.stderr || appSign.stdout || '').trim().slice(0, 500)}`);
@@ -281,19 +281,19 @@ if (selfSigned) {
   console.log(`[tauri-installer] SHA256：${sha}`);
   console.log('[tauri-installer] 签名校验（安装包）：' + JSON.stringify(fmtSig(verifyInstaller)));
   if (verifyApp) console.log('[tauri-installer] 签名校验（应用 exe）：' + JSON.stringify(fmtSig(verifyApp)));
-  console.log(`[tauri-installer] 公开证书：${path.join(selfSignedDir, 'Free-RPA-Next-Test.cer')}`);
+  console.log(`[tauri-installer] 公开证书：${path.join(selfSignedDir, 'DictaScript-Test.cer')}`);
   console.log('[tauri-installer] ⚠️ 自签名仅用于本机验证签名/安装链路：其它电脑不信任测试根，仍会拦截；切勿对外分发。');
   console.log(`[tauri-installer] 撤销测试根信任：node scripts/tauri-installer.mjs --untrust-self-signed；彻底删除测试证书：node scripts/tauri-installer.mjs --remove-self-signed-cert`);
   if (!verifyInstaller.signerSubject) fail('自签名构建后安装包没有签名——请检查 signCommand 配置/脚本输出');
   process.exit(0);
 }
 
-const outName = `Free-RPA-Next-Setup-${version}.exe`;
+const outName = `DictaScript-Setup-${version}.exe`;
 const outPath = path.join(repo, 'release-tauri', outName);
 fs.copyFileSync(built, outPath);
 const mb = (fs.statSync(outPath).size / 1024 / 1024).toFixed(1);
 const sha = crypto.createHash('sha256').update(fs.readFileSync(outPath)).digest('hex');
 console.log(`\n[tauri-installer] ✅ 安装包：${outPath}（${mb} MB）`);
 console.log(`[tauri-installer] SHA256：${sha}`);
-console.log(`[tauri-installer] 产品：${product} v${version}；静默安装：Setup.exe /S；静默卸载：Uninstall ${product}.exe /S`);
+console.log(`[tauri-installer] 产品：${product} v${version}；静默安装：Setup.exe /S；静默卸载：uninstall.exe /S`);
 console.log('[tauri-installer] 如需自签名测试签名流程：加 --self-signed（产物在 release-tauri/selfsigned/，不影响本安装包）');

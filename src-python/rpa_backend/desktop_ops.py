@@ -416,10 +416,13 @@ def scroll(x: float = 0, y: float = 0, direction: str = "down", amount: int = 3)
 
 
 def _own_window():
-    for title in ("Free-RPA Next", "Free-RPA"):
+    for title in ("DictaScript", "Free-RPA Next", "Free-RPA"):
         hits = win.find_windows(title_contains=title, process_name_filter="")
         for h in hits:
-            if (h.get("processName") or "").lower() in ("free-rpa-next.exe", "free-rpa-next-debug.exe", "free-rpa-next"):
+            if (h.get("processName") or "").lower() in (
+                "dictascript.exe", "dictascript", "free-rpa-next.exe",
+                "free-rpa-next-debug.exe", "free-rpa-next",
+            ):
                 return h
     return None
 

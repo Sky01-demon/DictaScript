@@ -342,7 +342,7 @@ fn robot_export(opts: ExportOpts) -> Result<RobotExportResult, String> {
         .map(|s| s.to_string_lossy().to_string())
         .ok_or_else(|| "拿不到当前程序文件名".to_string())?;
     if !app_dir.join("runtime").join("runtime.exe").is_file() {
-        return Err("当前不是 release 打包版程序，导出不了便携运行器（请用 release-tauri/Free-RPA-Next.exe 里的这个功能）".to_string());
+        return Err("当前不是 release 打包版程序，导出不了便携运行器（请用 release-tauri/DictaScript.exe 里的这个功能）".to_string());
     }
     let name = safe_robot_name(&opts.name);
     let parent = match opts.parent_dir.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -374,7 +374,7 @@ fn robot_export(opts: ExportOpts) -> Result<RobotExportResult, String> {
     }
 
     let bundle = serde_json::json!({
-        "format": "free-rpa-robot",
+        "format": "dictascript-robot",
         "version": 1,
         "name": name,
         "exportedAt": iso_now(),
@@ -488,5 +488,5 @@ pub fn run() {
             reveal_path
         ])
         .run(context)
-        .expect("error while running Free-RPA Next");
+        .expect("error while running DictaScript");
 }

@@ -383,7 +383,7 @@ class WindowTransformTests(unittest.TestCase):
         self.assertEqual(result["hwnd"], 1111)
 
     def test_no_target_does_not_move_self_even_for_explicit_title(self):
-        self.win.list_windows.return_value = [dict(self.work, pid=99), dict(self.work, processName="Free-RPA-Next.exe")]
+        self.win.list_windows.return_value = [dict(self.work, pid=99), dict(self.work, processName="DictaScript.exe")]
         result = desktop_ops.window_transform(title="工作", dx=100)
         self.assertFalse(result["success"])
         self.win.user32.SetWindowPos.assert_not_called()

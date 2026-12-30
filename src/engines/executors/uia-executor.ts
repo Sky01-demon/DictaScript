@@ -1,6 +1,6 @@
 /**
  * 桌面元素（UIA）与窗口控制组件执行器。
- * 能力由 Free-RPA Next 的 Python 后端提供（window.rpaNext.uia / window.rpaNext.window），
+ * 能力由 DictaScript 的 Python 后端提供（window.rpaNext.uia / window.rpaNext.window），
  * 元素描述符支持「元素库引用 + 内联描述符」两种来源，见 desktop-element-ref.ts。
  */
 import { getNextApi } from '../../utils/runtime';

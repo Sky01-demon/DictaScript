@@ -60,7 +60,7 @@ export function buildLogHeader(o: {
   totalAttempts: number;
 }): string {
   return [
-    '==== Free-RPA 定时任务运行日志 ====',
+    '==== DictaScript 定时任务运行日志 ====',
     `任务: ${o.taskName}`,
     `流程: ${o.workflowPath}`,
     `触发: ${o.trigger}`,

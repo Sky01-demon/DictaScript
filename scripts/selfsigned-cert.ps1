@@ -1,13 +1,13 @@
-﻿param(
+param(
   [ValidateSet('ensure', 'trust', 'untrust', 'remove', 'info', 'verify')]
   [string]$Action = 'ensure',
-  [string]$Subject = 'CN=Free-RPA Next (Test)',
+  [string]$Subject = 'CN=DictaScript (Test)',
   [string]$OutCer = '',
   [string]$Target = '',
   [string]$ResultFile = ''
 )
 
-# Free-RPA Next 自签名测试证书辅助脚本（仅本机测试，切勿用于对外发布）。
+# DictaScript 自签名测试证书辅助脚本（仅本机测试，切勿用于对外发布）。
 # - 私钥不可导出（KeyExportPolicy NonExportable），只导出公开证书 .cer；
 # - trust 把测试证书加入当前用户「受信任根证书」，仅用于本机验证签名状态；untrust 可撤销；
 # - 结果同时写入 -ResultFile（UTF-8 JSON），避免 PowerShell 控制台编码把中文路径弄乱。
@@ -92,7 +92,7 @@ try {
         -CertStoreLocation 'Cert:\CurrentUser\My' `
         -KeyExportPolicy NonExportable `
         -NotAfter (Get-Date).AddYears(2) `
-        -FriendlyName 'Free-RPA Next Self-Signed TEST ONLY (DO NOT SHIP)' `
+        -FriendlyName 'DictaScript Self-Signed TEST ONLY (DO NOT SHIP)' `
         -KeyUsage DigitalSignature
     }
     $cer = Export-PublicCer $cert $OutCer
@@ -105,7 +105,7 @@ try {
     if (-not $cert) { throw "未找到测试证书（$Subject），请先运行 -Action ensure" }
     $cer = $OutCer
     if (-not $cer) {
-      $cer = Join-Path ([System.IO.Path]::GetTempPath()) 'Free-RPA-Next-Test.cer'
+      $cer = Join-Path ([System.IO.Path]::GetTempPath()) 'DictaScript-Test.cer'
     }
     Export-PublicCer $cert $cer | Out-Null
     $roots = @(Get-TestRoots)

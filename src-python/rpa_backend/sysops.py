@@ -150,13 +150,13 @@ def _xml_escape(s: str) -> str:
             .replace('"', "&quot;").replace("'", "&apos;"))
 
 
-def notify(title: str = "Free-RPA", message: str = "") -> bool:
+def notify(title: str = "DictaScript", message: str = "") -> bool:
     """Windows Toast 通知（WinRT）。失败返回 False，由前端执行器退化成界面气泡提示。"""
-    t = _xml_escape(title or "Free-RPA")
+    t = _xml_escape(title or "DictaScript")
     b = _xml_escape(message or "")
     xml = f'<toast><visual><binding template="ToastText02"><text id="1">{t}</text><text id="2">{b}</text></binding></visual></toast>'
     xml_lit = "'" + xml.replace("'", "''") + "'"
-    for app_id in ("Free-RPA", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"):
+    for app_id in ("DictaScript", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"):
         app_lit = "'" + app_id.replace("'", "''") + "'"
         script = (
             "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; "

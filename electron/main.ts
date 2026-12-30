@@ -54,7 +54,7 @@ function createWindow() {
     height: 900,
     minWidth: 1000,
     minHeight: 600,
-    title: 'Free-RPA',
+    title: 'DictaScript',
     icon: path.join(__dirname, '../public/icon.ico'),
     // 和界面默认的浅色主题一致：窗口先按这个颜色画，不会先黑一下再变浅（见 src/theme/palette.ts）
     backgroundColor: '#eef1f6',
@@ -92,7 +92,7 @@ function createWindow() {
 // ==================== 浏览器插件：一键安装 / 卸载 / 拾取服务 ====================
 
 // 端口与本地服务地址见 electron/pick-server.ts（EXTENSION_PICK_PORT / PICK_BASE）
-const EXT_NAME = 'Free-RPA Picker';
+const EXT_NAME = 'DictaScript Picker';
 
 // 【关键修复】为什么不用「扩展策略（ExtensionInstallForcelist）」？
 // 实测（Chrome 152 / Edge 153）：新版浏览器在**未受管设备**上会直接忽略 HKCU 策略，
@@ -415,7 +415,7 @@ async function ensurePickServer(): Promise<void> {
     const res = await verifyExtensionServing(PICK_BASE, 2000);
     if (res.ok) return;
   } catch { /* fallthrough */ }
-  throw new Error(`本地插件服务未就绪（端口 ${EXTENSION_PICK_PORT} 可能被其他程序占用），请重启 Free-RPA 后重试`);
+    throw new Error(`本地插件服务未就绪（端口 ${EXTENSION_PICK_PORT} 可能被其他程序占用），请重启 DictaScript 后重试`);
 }
 
 // ==================== 真实浏览器接管（网页对象传递） ====================
@@ -694,7 +694,7 @@ async function launchBrowserWithExtension(browser: LaunchBrowserKind = 'chromium
           ok: pinned,
           detail: pinned
             ? '插件图标已固定在浏览器右上角工具栏（蓝色靶心）'
-            : '未能写入工具栏固定配置；可在浏览器右上角扩展菜单里找到「Free-RPA 元素拾取器」',
+            : '未能写入工具栏固定配置；可在浏览器右上角扩展菜单里找到「DictaScript 元素拾取器」',
         });
       }
       port = await freeTcpPort();
@@ -1006,7 +1006,7 @@ ipcMain.handle('extension:auto-install', async (_, browser?: 'chrome' | 'edge') 
     try {
       await ensurePickServer();
     } catch (err: any) {
-      serverHint = `（拾取前请确保 Free-RPA 在运行：${err.message}）`;
+      serverHint = `（拾取前请确保 DictaScript 在运行：${err.message}）`;
     }
 
     const nameOf = (b: 'chrome' | 'edge') => (b === 'edge' ? 'Edge' : 'Chrome');
@@ -1171,7 +1171,7 @@ ipcMain.handle('extension:start-pick', async (_, opts?: { hintUrl?: string }) =>
   if (!status.connected) {
     return {
       ok: false,
-      error: '拾取插件未连接。请在浏览器扩展页确认「Free-RPA 元素拾取器」已启用，并保持至少一个网页标签打开；也可用「拾取 Edge / Chrome」启动可接管的浏览器。',
+      error: '拾取插件未连接。请在浏览器扩展页确认「DictaScript 元素拾取器」已启用，并保持至少一个网页标签打开；也可用「拾取 Edge / Chrome」启动可接管的浏览器。',
     };
   }
   return pickBridge.send({ type: 'start-pick' }, { hintUrl: opts?.hintUrl, timeoutMs: 180000, waitForClientMs: 3000 });
@@ -1317,7 +1317,7 @@ ipcMain.handle('robot:export', async (_, opts?: { name?: string; workflow?: any;
   const name = safeRobotName(opts?.name);
   const exeDir = path.dirname(app.getPath('exe'));
   if (!fs.existsSync(path.join(exeDir, 'resources', 'app.asar'))) {
-    return { ok: false, error: '当前不是打包版程序（开发模式）：请用安装好的 Free-RPA.exe 导出' };
+    return { ok: false, error: '当前不是打包版程序（开发模式）：请用安装好的 DictaScript.exe 导出' };
   }
   if (!opts?.workflow || !Array.isArray(opts.workflow.nodes)) {
     return { ok: false, error: '流程是空的：先拖几个组件再导出' };
@@ -1339,7 +1339,7 @@ ipcMain.handle('robot:export', async (_, opts?: { name?: string; workflow?: any;
 ipcMain.handle('system:notify', (_, opts?: { title?: string; message?: string }) => {
   try {
     if (!Notification.isSupported()) return false;
-    new Notification({ title: String(opts?.title || 'Free-RPA'), body: String(opts?.message || '') }).show();
+    new Notification({ title: String(opts?.title || 'DictaScript'), body: String(opts?.message || '') }).show();
     return true;
   } catch {
     return false;

@@ -65,7 +65,7 @@ const App: React.FC = () => {
       <header className="topbar">
         <BrandMark />
         <div className="brand-text">
-          <h1>Free-RPA <span>Next</span></h1>
+          <h1>DictaScript</h1>
           <div className="sub">Tauri 2 + Python 后端 · 桌面元素 / 窗口 / 录制 / AI 能力工作台</div>
         </div>
         <div className="spacer" />
@@ -127,7 +127,7 @@ const App: React.FC = () => {
       </main>
 
       <div className="app-foot">
-        <span>Free-RPA Next v{info?.version || '0.1.0'} · Tauri 2 + tauri-plugin-py-runtime</span>
+        <span>DictaScript v{info?.version || '0.1.0'} · Tauri 2 + tauri-plugin-py-runtime</span>
         <span>旧 Electron 入口仅作历史兼容；请优先使用 Tauri 版</span>
       </div>
     </div>
