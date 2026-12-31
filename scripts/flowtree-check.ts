@@ -560,6 +560,67 @@ async function main() {
     check('循环体缩进到右边、紧跟在循环下面', pos.x.x === pos.loop.x + 300 && pos.x.y === pos.loop.y + 120, JSON.stringify(pos));
     check('块后面的步骤排在整块的下面，不重叠', pos.b.y > pos.x.y && pos.b.y >= pos.x.y + 120, JSON.stringify(pos));
   }
+
+  // ─────────────────── 执行计划构建索引 ───────────────────
+  console.log('\n[11] 执行计划构建索引');
+  {
+    const nodes = [
+      node('start', 'start'),
+      node('c', 'flow.condition', { condition: '1 > 0' }),
+      node('t', 'noop.t'),
+      node('f', 'noop.f'),
+      node('tail', 'noop.tail'),
+      node('isolated', 'noop.isolated'),
+    ];
+    const rawEdges: Edge[] = [
+      edge('start', 'c'),
+      { ...edge('c', 't', 'true'), id: 'dup-true-1' } as Edge,
+      { ...edge('c', 't', 'true'), id: 'dup-true-2' } as Edge,
+      edge('c', 'f', 'false'),
+      edge('c', 'tail', 'done'),
+      edge('t', 'tail'),
+      edge('f', 'tail'),
+    ];
+    let sourceReads = 0;
+    const edges = rawEdges.map((e) => new Proxy(e, {
+      get(target, prop, receiver) {
+        if (prop === 'source') sourceReads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+    }));
+    const engine = new WorkflowEngine();
+    // 只统计 buildPlan 建索引阶段的扫描；拓扑排序另有既有实现，不计入本次改造。
+    (engine as any).topologicalSort = () => [];
+    const plan = (engine as any).buildPlan(nodes, edges);
+    const cEdges = plan.edgesBySource.get('c') as Edge[];
+    check('出边索引保留输入顺序和重复连线',
+      cEdges.map((e) => e.id).join(',') === 'dup-true-1,dup-true-2,c->f:false,c->tail:done',
+      cEdges.map((e) => e.id).join(','));
+    check('条件节点出度、句柄与邻接表保持原语义',
+      plan.nodes.get('c').outDegree === 4
+        && plan.nodes.get('c').sourceHandles.join(',') === 'true,false,done'
+        && (plan.adjacency.get('c') as string[]).join(',') === 't,t,f,tail',
+      JSON.stringify({
+        outDegree: plan.nodes.get('c').outDegree,
+        handles: plan.nodes.get('c').sourceHandles,
+        adjacency: plan.adjacency.get('c'),
+      }));
+    check('无出边节点仍保留空数组',
+      Array.isArray(plan.edgesBySource.get('tail')) && plan.edgesBySource.get('tail').length === 0
+        && Array.isArray(plan.edgesBySource.get('isolated')) && plan.edgesBySource.get('isolated').length === 0,
+      JSON.stringify([...plan.edgesBySource.keys()]));
+    check('构建出边索引时每条连线只读取一次 source（O(V+E)）',
+      sourceReads === edges.length,
+      `sourceReads=${sourceReads}, edges=${edges.length}, nodes=${nodes.length}`);
+
+    // 执行用例去掉两条普通回边，避免「分支内已经走到 tail，条件 done 又走到 tail」
+    // 的既有重复路径掩盖本次索引改动；这里只验证重复连线、分支与无出边节点。
+    const execEdges = rawEdges.filter((e) => !((e.source === 't' || e.source === 'f') && e.target === 'tail'));
+    const run = await runOrder(nodes, execEdges);
+    check('重复连线、多分支与无出边节点下执行顺序不变',
+      !run.error && run.order.join(',') === 'start,c,t,tail',
+      `error=${run.error?.message || 'none'} order=${run.order.join(',')}`);
+  }
 }
 
 main().then(() => {
