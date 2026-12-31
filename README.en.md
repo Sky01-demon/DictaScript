@@ -21,7 +21,7 @@ The desktop UI is currently in Chinese; UI labels below are quoted in Chinese wi
 ### Download and install
 
 - Installers are published in [Releases](https://github.com/Sky01-demon/DictaScript/releases). The latest release is `v0.9.0`; download `DictaScript-Setup-0.9.0.exe`.
-- Requirements: Windows 10/11 x64. The installer includes the DictaScript platform, the bundled voice assistant, speech models, and license materials. External-browser element picking in the Tauri edition does not require a browser extension; `browser-extension/` remains in the source tree for legacy/standalone use.
+- Requirements: Windows 10/11 x64. The installer includes the DictaScript platform, the bundled voice assistant, speech models, and license materials. External-browser element picking in the Tauri edition does not require a browser extension; `browser-extension/` remains in the source tree.
 - The installer is not currently Authenticode-signed, so Windows may show an unknown publisher warning. Checksums are published with the corresponding Release.
 
 ### Run your first flow
@@ -40,7 +40,7 @@ The desktop UI is currently in Chinese; UI labels below are quoted in Chinese wi
 - Built-in components: files, processes, Python, notifications, screenshots, email, databases, Office/PDF, scheduled tasks, and more.
 - AI assistant: use OpenAI-compatible APIs to generate or repair flows and run AI components; configuration stays on the local machine.
 - Export self-contained runnable robot folders (a `.rpa.json` flow file / a double-clickable EXE).
-- The current main desktop shell is **Tauri 2** (`src-tauri/` + `src-python/`); `electron/` contains the legacy main-process code.
+- The current desktop app is built on **Tauri 2** (`src-tauri/` + `src-python/`).
 
 ## DictaScript voice assistant
 
@@ -111,13 +111,6 @@ node scripts/tauri-installer.mjs --skip-build
 
 The build-script headers document the required toolchain paths and environment overrides (`RPA_TOOLCHAIN`, `RPA_TARGET_DIR`, `RPA_ASSETS_DIR`, etc.). Python backend dependencies are listed in `src-python/pyproject.toml`.
 
-Legacy Electron entry points:
-
-```powershell
-npm run electron:dev
-npm run electron:build
-```
-
 ### Repository layout
 
 | Path | Description |
@@ -126,7 +119,6 @@ npm run electron:build
 | `src-tauri/` | DictaScript's Tauri 2 desktop shell (Rust) |
 | `src-python/` | Platform Python backend: window/UIA, browser automation, keyboard/mouse, files, email, databases, Office, scheduling, etc. |
 | `src-tauri-ui/` | Tauri workbench UI for desktop elements / windows / recording / AI (`npm run tauri:workbench`) |
-| `electron/` | Main-process code for the legacy Electron desktop app (can still be built separately) |
 | `desktop-agent/` | **DictaScript voice assistant** (floating window, speech recognition, command routing, safety gate, script recording, long tasks) |
 | `browser-extension/` | Browser element picker (page element location) |
 | `vendor/tauri-plugin-py-runtime/` | Bundled Tauri Python runtime plugin (build dependency) |
