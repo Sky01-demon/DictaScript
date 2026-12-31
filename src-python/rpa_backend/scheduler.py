@@ -1,6 +1,6 @@
-"""定时任务调度器（替代 Electron 的 scheduler-manager.ts + scheduler-logs.ts）。
+"""定时任务调度器（Python 后端实现）。
 
-架构说明（Next 与 Electron 的差异）：
+架构说明：
 - 调度、任务持久化、运行日志归档、失败重试/自动停用都在 Python 后端完成（本文件），
   文件位置与旧版一致：`%APPDATA%/free-rpa/schedules.json`、`%APPDATA%/free-rpa/schedule-logs/`；
 - 到点触发时，后端把「运行请求」放进事件队列（`scheduler.pollEvents`）；主编辑器窗口里的
@@ -111,7 +111,7 @@ def build_log_footer(o: dict) -> str:
 
 
 def plan_retry(o: dict) -> dict:
-    """与 Electron scheduler-logs.ts 的 planRetry 逐条对齐的重试/停用决策。"""
+    """与旧版调度日志的重试/停用策略逐条对齐的决策。"""
     attempt = max(1, int(o.get("attempt") or 1))
     if o.get("ok"):
         return {"consecutiveFailures": 0, "nextAttempt": None, "delayMs": 0, "autoDisable": False, "reason": "运行成功"}
@@ -769,7 +769,7 @@ class Scheduler:
     def tick(self, now: Optional[float] = None) -> None:
         now_ts = now if now is not None else time.time()
         with self.lock:
-            # 1) 卡死保护：超过 2 小时强制结束（与 Electron HARD_TIMEOUT_MS 对齐）
+            # 1) 卡死保护：超过 2 小时强制结束（与旧版 HARD_TIMEOUT_MS 对齐）
             for run_id, session in list(self.sessions.items()):
                 if now_ts - float(session.get("startedTs") or now_ts) > HARD_TIMEOUT_SEC:
                     self._append_log_file(session, f"[调度器] 运行超过 {HARD_TIMEOUT_SEC // 3600} 小时被强制终止")

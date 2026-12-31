@@ -33,7 +33,7 @@ const FlowRunner: React.FC = () => {
 
     (async () => {
       const api = (window as any).electronAPI?.runner;
-      if (!api?.source) { setStatus('error'); setLogs(['[error] 运行器需要 Electron 桌面版']); return; }
+      if (!api?.source) { setStatus('error'); setLogs(['[error] 运行器需要桌面版']); return; }
 
       const info: RunnerSource | null = await api.source();
       if (!info) { window.close(); return; }

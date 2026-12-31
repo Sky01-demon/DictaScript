@@ -1,4 +1,4 @@
-"""兼容旧「鼠标键盘 / 窗口 / 截图」组件的桌面命令（Electron 版是 PowerShell 脚本，这里用 SendInput / ctypes）。"""
+"""兼容旧「鼠标键盘 / 窗口 / 截图」组件的桌面命令（这里用 SendInput / ctypes）。"""
 from __future__ import annotations
 
 import base64
@@ -565,7 +565,7 @@ def window_action(action: str = "maximize", title: str = "") -> dict:
 
 
 def screenshot() -> dict:
-    """全屏截图，返回 dataUrl（与旧 Electron desktop:screenshot 返回结构一致）。"""
+    """全屏截图，返回 dataUrl（与旧版 desktop:screenshot 返回结构一致）。"""
     try:
         from PIL import ImageGrab
 

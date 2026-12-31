@@ -1,7 +1,7 @@
-"""进程管理（启动程序 / 结束进程 / 进程列表）：与 Electron 版 process-powershell.ts 同语义。
+"""进程管理（启动程序 / 结束进程 / 进程列表）：与既有桌面组件同语义。
 
 用系统自带 Windows PowerShell 执行 Start-Process / Get-Process / Stop-Process，
-对 .exe、文档、快捷方式（ShellExecute 语义）都能启动，和旧版 Electron 行为一致。
+对 .exe、文档、快捷方式（ShellExecute 语义）都能启动，和旧桌面版行为一致。
 """
 from __future__ import annotations
 

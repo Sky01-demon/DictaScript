@@ -1,8 +1,8 @@
 /**
  * 邮件执行器（发送 / 收取 / 下载附件）。
  *
- * 协议实现在主进程 electron/mail-manager.ts（nodemailer + imapflow，懒加载）；
- * 渲染进程只经 preload 暴露的 electronAPI.mail 调用。这里负责把「面板字段」
+ * 邮件协议实现由桌面后端负责；渲染进程只经兼容桥接的 electronAPI.mail 调用。
+ * 这里负责把「面板字段」
  * 翻译成 IPC 参数、并把面板声明的输出回填成变量。
  * 没有桌面版（无 GUI 自测）时降级提示，不抛错中断流程。
  */
@@ -20,14 +20,14 @@ export function splitList(raw: any): string[] {
 }
 
 /**
- * 面板的「加密方式」→ 主进程的 secure 布尔。
- * ssl = 465/993 直连加密；starttls = 587/143 明文起步再升级（false 不是「不加密」，见 mail-manager）。
+ * 面板的「加密方式」→ 桌面后端的 secure 布尔。
+ * ssl = 465/993 直连加密；starttls = 587/143 明文起步再升级（false 不是「不加密」）。
  */
 export function toSecure(panel: any): boolean {
   return String(panel ?? 'ssl') !== 'starttls';
 }
 
-/** 账号字段：三个组件共用；端口留空就不传，让主进程按加密方式取默认值（465/993 或 587/143） */
+/** 账号字段：三个组件共用；端口留空就不传，让桌面后端按加密方式取默认值（465/993 或 587/143） */
 function accountOf(config: Record<string, any>) {
   const { host, port, secure, user, password } = config;
   const empty = port === undefined || port === null || port === '';
@@ -44,7 +44,7 @@ function accountOf(config: Record<string, any>) {
 function mailApi(ctx: ExecutionContext, feature: string): any {
   const api = getApi();
   if (!api?.mail) {
-    ctx.log('warn', `ℹ️ ${feature}需要 Electron 桌面版（当前环境不可用，已跳过）`);
+    ctx.log('warn', `ℹ️ ${feature}需要桌面版（当前环境不可用，已跳过）`);
     return null;
   }
   return api.mail;

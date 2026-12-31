@@ -28,7 +28,7 @@ const BrowserPreview: React.FC = () => {
   const [connected, setConnected] = useState(false);
   const cleanupRef = useRef<(() => void)[]>([]);
 
-  // Listen for browser events from Electron
+  // 监听桌面桥接的浏览器事件
   useEffect(() => {
     const api = (window as any).electronAPI?.browser;
     if (!api) return;
@@ -112,10 +112,10 @@ const BrowserPreview: React.FC = () => {
       <div className="flex flex-col h-full items-center justify-center" style={{ background: 'var(--bg-panel)' }}>
         <CameraOutlined style={{ color: 'var(--text-4)', fontSize: 24, marginBottom: 8 }} />
         <span className="text-xs" style={{ color: 'var(--text-4)' }}>
-          浏览器预览需要 Electron 桌面环境
+          浏览器预览需要桌面版
         </span>
         <span className="text-xs mt-1" style={{ color: 'var(--text-4)' }}>
-          运行 npm run electron:dev 启动
+          请从 DictaScript 桌面版打开
         </span>
       </div>
     );

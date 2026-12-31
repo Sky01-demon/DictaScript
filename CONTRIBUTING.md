@@ -37,7 +37,9 @@ python -m compileall -q src-python desktop-agent scripts
 python src-python/tests/test_scheduler_runtime_mode.py
 ```
 
-完整的 `npm run selftest` 需要已有 `release/win-unpacked/DictaScript.exe`（或通过 `FREE_RPA_EXE` 指定可执行文件），并会运行依赖该产物的测试；CI 当前只运行类型检查、FlowTree 检查和 Python 语法编译。涉及界面、语音助手、安装包或桌面自动化的改动，请在 PR 中说明你实际执行的测试及环境。
+CI 当前运行类型检查、FlowTree 检查和 Python 语法编译。涉及界面、语音助手、安装包或桌面自动化的改动，请在 PR 中说明你实际执行的测试及环境。
+
+如修改 `browser-extension/src/smart-locator.ts`，请运行 `npm run smart-locator:build` 和 `npm run gen:picker`，并一并提交生成的 `browser-extension/smart-locator.js` 与 `src-python/rpa_backend/picker_scripts.py`。
 
 ## Pull Request 流程
 

@@ -84,7 +84,7 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
     return (
       <Modal title="⏰ 定时任务" open={open} onCancel={onClose} footer={null} width={680}>
         <div className="p-4 text-sm" style={{ color: 'var(--text-3)' }}>
-          定时任务需要在 Electron 桌面版中使用（npm run electron:dev 或打包后的 exe）。
+          定时任务需要在桌面版中使用（请从 DictaScript 桌面版打开）。
         </div>
       </Modal>
     );

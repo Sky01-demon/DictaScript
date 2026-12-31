@@ -36,7 +36,7 @@ export async function loadPixels(src: string | Blob | Uint8Array): Promise<Pixel
 
   const globals: any = globalThis as any;
   if (typeof globals.createImageBitmap !== 'function') {
-    throw new Error('当前环境不支持图片解码（需要 Electron 渲染进程）');
+    throw new Error('当前环境不支持图片解码（需要桌面版）');
   }
   const bitmap = await globals.createImageBitmap(blob);
   const canvas: any = typeof globals.OffscreenCanvas !== 'undefined'
