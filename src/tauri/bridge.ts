@@ -149,6 +149,7 @@ export function installTauriBridge(): void {
       headless: opts?.headless === true,
       timeout: Number(opts?.timeout) || 30,
       newTab: opts?.newTab !== false,
+      userDataDir: String(opts?.userDataDir || ''),
     }, { timeoutMs: Math.max(90000, (Number(opts?.timeout) || 30) * 1000 + 30000) }),
     navigate: (pageId: string, url: string, waitUntil?: string) => py('browser.navigate', { pageId, url, waitUntil: waitUntil || 'load' }, { timeoutMs: 90000 }),
     click: (pageId: string, selector: string, clickType?: string, selectorType?: string, index?: number, frameSel?: string) =>
