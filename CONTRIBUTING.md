@@ -34,6 +34,7 @@ Python 后端和语音助手的依赖分别见 [`src-python/pyproject.toml`](src
 npx tsc --noEmit
 node scripts/run-flowtree-check.mjs
 python -m compileall -q src-python desktop-agent scripts
+python src-python/tests/test_scheduler_runtime_mode.py
 ```
 
 完整的 `npm run selftest` 需要已有 `release/win-unpacked/DictaScript.exe`（或通过 `FREE_RPA_EXE` 指定可执行文件），并会运行依赖该产物的测试；CI 当前只运行类型检查、FlowTree 检查和 Python 语法编译。涉及界面、语音助手、安装包或桌面自动化的改动，请在 PR 中说明你实际执行的测试及环境。
