@@ -1,6 +1,6 @@
 """办公文档自动化：PDF 提取/合并/拆分 + Word 读取/生成/转 PDF。
 
-与 Electron 版 electron/office-manager.ts 同语义、同返回字段：
+与既有桌面组件同语义、同返回字段：
 - pdf.extractText → {text, pages}
 - pdf.merge → {success, pages, path}
 - pdf.split → {success, files}

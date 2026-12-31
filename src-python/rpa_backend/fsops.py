@@ -1,6 +1,6 @@
-"""文件/目录操作与文件读写（供 Tauri 版主编辑器替代 Electron IPC 的 fs:* / file-* 通道）。
+"""文件/目录操作与文件读写（供 Tauri 版主编辑器使用的 fs:* / file-* 通道）。
 
-返回结构与旧版 Electron IPC 保持一致（fsExists/fsCopy/... 的字段名），前端兼容层与既有执行器无需改动。
+返回结构保持现有桌面桥接的字段名（fsExists/fsCopy/...），前端兼容层与既有执行器无需改动。
 """
 from __future__ import annotations
 

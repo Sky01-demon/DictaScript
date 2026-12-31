@@ -10,7 +10,7 @@ function getApi(): any {
 /** 截取整个主屏幕，返回 dataUrl */
 export async function captureScreen(): Promise<string> {
   const api = getApi();
-  if (!api?.screenshot) throw new Error('屏幕截图需要 Electron 桌面版');
+  if (!api?.screenshot) throw new Error('屏幕截图需要桌面版');
   const res = await api.screenshot();
   if (!res?.success || !res.dataUrl) throw new Error(res?.error || '屏幕截图失败');
   return String(res.dataUrl);
@@ -89,7 +89,7 @@ async function pixelsToDataUrl(pixels: Pixels): Promise<string> {
 /** 把 dataUrl 保存成文件（base64 直写，二进制安全） */
 async function saveDataUrl(filePath: string, dataUrl: string): Promise<string> {
   const api = getApi();
-  if (!api?.writeFile) throw new Error('保存文件需要 Electron 桌面版');
+  if (!api?.writeFile) throw new Error('保存文件需要桌面版');
   const base64 = String(dataUrl).replace(/^data:[^,]+,/, '');
   await api.writeFile(filePath, base64, { encoding: 'base64', mode: 'overwrite' });
   return filePath;
@@ -100,7 +100,7 @@ async function readImageSource(src: string): Promise<string> {
   if (!src) throw new Error('缺少图片路径');
   if (src.startsWith('data:') || /^https?:/.test(src)) return src;
   const api = getApi();
-  if (!api?.readFile) throw new Error('读取图片需要 Electron 桌面版');
+  if (!api?.readFile) throw new Error('读取图片需要桌面版');
   const base64 = await api.readFile(src, 'base64');
   return `data:image/png;base64,${String(base64).replace(/^data:[^,]+,/, '')}`;
 }

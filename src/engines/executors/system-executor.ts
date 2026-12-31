@@ -1,8 +1,8 @@
 /**
  * 系统交互执行器（剪贴板 / 命令行 / 系统信息 / 对话框 / 日志）。
  *
- * 这些能力都在主进程（Electron），渲染进程通过 preload 暴露的 electronAPI 调用；
- * 没有桌面版时（例如无 GUI 自测）不报错崩流程，只提示「需要 Electron 桌面版」并降级。
+ * 这些能力都由桌面后端提供，渲染进程通过兼容桥接暴露的 electronAPI 调用；
+ * 没有桌面版时（例如无 GUI 自测）不报错崩流程，只提示「需要桌面版」并降级。
  */
 import { ExecutionContext } from './activity-router';
 import { getApi } from './io-helpers';
@@ -10,7 +10,7 @@ import { isDialogHostMounted, parseDialogOptions, parseFormFields, pushToast, re
 
 type RegisterFn = (type: string, fn: (ctx: ExecutionContext) => Promise<any>) => void;
 
-/** 「文件类型过滤」字符串 → Electron filters：[{name, extensions}] */
+/** 「文件类型过滤」字符串 → 桌面对话框 filters：[{name, extensions}] */
 export function parseFileFilters(raw: any): { name: string; extensions: string[] }[] | undefined {
   const text = String(raw ?? '').trim();
   if (!text) return undefined;
@@ -50,8 +50,8 @@ export function registerSystemExecutors(register: RegisterFn) {
     const resultVar = ctx.config.resultVariable;
     const api = getApi();
     if (!api?.clipboardRead && !api?.clipboardWrite) {
-      ctx.log('warn', 'ℹ️ 剪贴板操作需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { text: '', error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 剪贴板操作需要桌面版（当前环境不可用，已跳过）');
+      return { text: '', error: '需要桌面版' };
     }
     if (operation === 'write') {
       const content = text === undefined || text === null ? '' : String(text);
@@ -82,8 +82,8 @@ export function registerSystemExecutors(register: RegisterFn) {
     }
     const api = getApi();
     if (!api?.runSystemCommand) {
-      ctx.log('warn', 'ℹ️ 执行命令行需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { stdout: '', stderr: '', exitCode: -1, error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 执行命令行需要桌面版（当前环境不可用，已跳过）');
+      return { stdout: '', stderr: '', exitCode: -1, error: '需要桌面版' };
     }
     ctx.log('info', `⌨️ 执行命令：${command}`);
     const res = await api.runSystemCommand(String(command), workDir || '', Number.isFinite(timeout) && timeout > 0 ? timeout : 30);
@@ -106,7 +106,7 @@ export function registerSystemExecutors(register: RegisterFn) {
     if (api?.getSystemInfo) {
       try { info = await api.getSystemInfo(); } catch { info = {}; }
     } else {
-      ctx.log('warn', 'ℹ️ 详细系统信息需要 Electron 桌面版，已改用浏览器环境可获取的部分');
+      ctx.log('warn', 'ℹ️ 详细系统信息需要桌面版，已改用浏览器环境可获取的部分');
       info = { platform: typeof navigator !== 'undefined' ? navigator.userAgent : '', tempDir: '' };
     }
     const value = pickSystemField(info, String(field));
@@ -122,8 +122,8 @@ export function registerSystemExecutors(register: RegisterFn) {
     const api = getApi();
     const body = message === undefined || message === null ? '' : String(message);
     if (!api?.showMessage) {
-      ctx.log('warn', `ℹ️ 消息对话框需要 Electron 桌面版；消息内容：${body}（已跳过弹窗）`);
-      return { confirmed: false, error: '需要 Electron 桌面版' };
+      ctx.log('warn', `ℹ️ 消息对话框需要桌面版；消息内容：${body}（已跳过弹窗）`);
+      return { confirmed: false, error: '需要桌面版' };
     }
     await api.showMessage({ type, title: title === undefined ? '提示' : String(title), message: body });
     ctx.log('success', '✅ 消息对话框已关闭');
@@ -137,9 +137,9 @@ export function registerSystemExecutors(register: RegisterFn) {
     const api = getApi();
     const body = message === undefined || message === null ? '' : String(message);
     if (!api?.showConfirm) {
-      ctx.log('warn', `ℹ️ 确认对话框需要 Electron 桌面版（已按「取消」处理）；内容：${body}`);
+      ctx.log('warn', `ℹ️ 确认对话框需要桌面版（已按「取消」处理）；内容：${body}`);
       if (resultVar) ctx.setVariable(resultVar, false);
-      return { confirmed: false, error: '需要 Electron 桌面版' };
+      return { confirmed: false, error: '需要桌面版' };
     }
     const confirmed = !!(await api.showConfirm({ title: title === undefined ? '请确认' : String(title), message: body }));
     if (resultVar) ctx.setVariable(resultVar, confirmed);
@@ -156,7 +156,7 @@ export function registerSystemExecutors(register: RegisterFn) {
     const api = getApi();
     const parsedFilters = parseFileFilters(filters);
     if (!api?.selectPath) {
-      ctx.log('warn', 'ℹ️ 选择文件对话框需要 Electron 桌面版（已跳过，路径为空）');
+      ctx.log('warn', 'ℹ️ 选择文件对话框需要桌面版（已跳过，路径为空）');
       if (resultVar) ctx.setVariable(resultVar, '');
       return { path: '', paths: [] };
     }
@@ -291,10 +291,10 @@ export function registerSystemExecutors(register: RegisterFn) {
       ctx.log(
         fallback ? 'warn' : 'warn',
         fallback
-          ? `ℹ️ 系统通知需要 Electron 桌面版，已改用界面提示：${body.slice(0, 60)}`
-          : `⚠️ 系统通知需要 Electron 桌面版；内容：${body}`,
+          ? `ℹ️ 系统通知需要桌面版，已改用界面提示：${body.slice(0, 60)}`
+          : `⚠️ 系统通知需要桌面版；内容：${body}`,
       );
-      return { sent: false, error: '需要 Electron 桌面版' };
+      return { sent: false, error: '需要桌面版' };
     }
     try {
       await api.notify({ title: finalTitle, message: body });
@@ -319,7 +319,7 @@ export function registerSystemExecutors(register: RegisterFn) {
   });
 
   // ---------- 进程管理（启动程序 / 结束进程 / 进程列表）----------
-  // 真正的 PowerShell 脚本由主进程生成（electron/process-powershell.ts），
+  // 真正的 PowerShell 脚本由 Python 桌面后端执行，
   // 这里只把面板字段交给 electronAPI.process，并把结果回填成变量。
 
   register('system.startProcess', async (ctx) => {
@@ -331,7 +331,7 @@ export function registerSystemExecutors(register: RegisterFn) {
       return { pid: null, exitCode: undefined, success: false };
     }
     if (!api?.process?.start) {
-      ctx.log('warn', `ℹ️ 启动程序需要 Electron 桌面版；目标：${file}`);
+      ctx.log('warn', `ℹ️ 启动程序需要桌面版；目标：${file}`);
       return { pid: null, exitCode: undefined, success: false };
     }
     const wait = waitForExit === true;
@@ -359,7 +359,7 @@ export function registerSystemExecutors(register: RegisterFn) {
       return { killed: 0, success: false };
     }
     if (!api?.process?.kill) {
-      ctx.log('warn', `ℹ️ 结束进程需要 Electron 桌面版；目标：${target}`);
+      ctx.log('warn', `ℹ️ 结束进程需要桌面版；目标：${target}`);
       return { killed: 0, success: false };
     }
     ctx.log('info', `🛑 正在结束进程：${target}`);
@@ -376,7 +376,7 @@ export function registerSystemExecutors(register: RegisterFn) {
     const resultVariable = ctx.config.resultVariable;
     const api = getApi();
     if (!api?.process?.list) {
-      ctx.log('warn', 'ℹ️ 获取进程列表需要 Electron 桌面版');
+      ctx.log('warn', 'ℹ️ 获取进程列表需要桌面版');
       return { processes: [], count: 0 };
     }
     ctx.log('info', `📋 正在获取进程列表${nameFilter ? `（名称含「${nameFilter}」）` : ''}`);

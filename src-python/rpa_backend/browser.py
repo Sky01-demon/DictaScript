@@ -1,7 +1,7 @@
 """浏览器自动化（Playwright，Python 后端）+ 页内元素拾取。
 
 为什么用 Python Playwright：
-- 与旧 Electron 版（Node Playwright）同一套定位/操作语义，浏览器组件执行器无需改动；
+- 沿用既有桌面版的定位/操作语义，浏览器组件执行器无需改动；
 - 使用系统已有的 Edge/Chrome 或 Playwright 缓存里的 Chromium（`executable_path` / `channel=msedge`），
   不强制重新下载浏览器；
 - 复用仓库的智能定位器（browser-extension/smart-locator.js → picker_scripts.py），拾取结果与插件版一致。
@@ -166,7 +166,7 @@ def _cached_chromium() -> str:
     return hits[0] if hits else ""
 
 
-# 外部浏览器（Edge / Chrome）使用独立配置目录保存登录态；目录名沿用旧 Electron 版的
+# 外部浏览器（Edge / Chrome）使用独立配置目录保存登录态；目录名沿用旧桌面版的
 # picker-profile-edge / picker-profile-chrome，升级后原来的登录记录还能接着用。
 _EXTERNAL_KINDS = ("edge", "chrome")
 
@@ -364,7 +364,7 @@ class BrowserManager:
             if not entry:
                 return
             self._update_info(entry)
-            # 新弹窗/新标签页自动成为当前页（与 Electron 版「新开页会切过去」一致）
+            # 新弹窗/新标签页自动成为当前页（与旧桌面版「新开页会切过去」一致）
             self._active_id = pid
             self._emit("page-opened", {"pageId": pid, "url": entry["url"], "title": entry["title"]})
             self._emit("active-changed", {"pageId": pid, "url": entry["url"], "title": entry["title"]})

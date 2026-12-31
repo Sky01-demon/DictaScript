@@ -1,4 +1,4 @@
-"""系统交互：系统信息、命令行执行、剪贴板（兼容旧 Electron IPC 的 system:* 通道）。"""
+"""系统交互：系统信息、命令行执行、剪贴板（兼容桌面桥接的 system:* 通道）。"""
 from __future__ import annotations
 
 import ctypes

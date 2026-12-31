@@ -30,7 +30,7 @@ class DialogTests(unittest.TestCase):
         self.rect = [480, 550, 790, 264]
         api._rect = lambda: tuple(self.rect)
         api._resolve_hwnd = lambda: 42
-        api._set_geometry = lambda *a, **kw: self.rect.__setitem__(slice(None), a[:4])
+        api._set_geometry = lambda *a, **kw: self.rect.__setitem__(slice(None), a[:4]) or True
         self.enterContext(mock.patch.object(webui, '_work_area_for_hwnd', return_value=(0, 0, 1920, 1020)))
         self.enterContext(mock.patch.object(webui, '_error_log'))
         self.layer = self.enterContext(mock.patch.object(voice_caption, 'VoiceCaption'))

@@ -454,11 +454,12 @@ pub fn run() {
     // debug 构建用 src-python 里的虚拟环境直接跑脚本（改 Python 立即生效）；
     // release 构建跑 `tauri-runtime build` 产出的 Nuitka 加固运行时（见 bundle.resources）。
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../src-python/main.py");
+    let is_robot = robot_mode().is_some();
     let mut context = tauri::generate_context!();
     // 机器人模式（导出 EXE / --run-robot）可能与编辑器同时运行。两者默认用同一个
     // WebView2 user data folder，第二个会因浏览器进程占用直接启动失败
     // （HRESULT 0x8007139F）。给机器人模式单独的数据目录，就能和编辑器并行跑。
-    if robot_mode().is_some() {
+    if is_robot {
         // Tauri 只接受相对 dataDirectory：会解析到
         // %LOCALAPPDATA%\<identifier>\<label>\<这个相对目录>，所以这里必须用相对路径；
         // 传绝对路径会被 Tauri 直接忽略并回退到和编辑器同一个默认目录。
@@ -472,6 +473,9 @@ pub fn run() {
             tauri_plugin_py_runtime::Builder::new()
                 .script(script)
                 .bundle("runtime")
+                // 机器人运行器没有 SchedulerRunner，不能让共享调度器在后台认领到点的任务。
+                // Python 侧 Scheduler.start() 会读取该变量并保持调度线程关闭。
+                .env("DICTASCRIPT_RUNTIME_MODE", if is_robot { "robot" } else { "editor" })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![

@@ -21,7 +21,6 @@
 - [ ] `npx tsc --noEmit`
 - [ ] `node scripts/run-flowtree-check.mjs`
 - [ ] `python -m compileall -q src-python desktop-agent scripts`
-- [ ] 完整 `npm run selftest`（需要已构建的 `release/win-unpacked/DictaScript.exe` 或 `FREE_RPA_EXE`）
 - [ ] 手动/界面/安装包验证（请说明环境）
 
 补充说明：

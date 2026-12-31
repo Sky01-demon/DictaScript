@@ -1,9 +1,8 @@
 /**
  * Python 执行器：把面板字段翻译成 electronAPI.python.* 调用。
  *
- * 真正起 python.exe / pip 的是主进程（electron/python-manager.ts）——渲染进程在
- * contextIsolation 下拿不到 Node 能力，只能经 preload 调用；没有桌面版（无 GUI 自测）
- * 时这里不报错崩流程，只提示「需要 Electron 桌面版」并降级。
+ * 真正起 python.exe / pip 的是桌面后端（Python）；渲染层经桌面桥接的 electronAPI.python.*
+ * 调用。没有桌面版（无 GUI 自测）时这里不报错崩流程，只提示「需要桌面版」并降级。
  *
  * 「调用自定义模块」的做法：渲染层不拼用户代码进脚本，而是生成一个固定不变的运行器脚本，
  * 模块名/函数名/参数全部走 stdin 的 JSON 传给它 —— 中文、引号、换行都不会破坏脚本。
@@ -247,8 +246,8 @@ export function registerPythonExecutors(register: RegisterFn) {
 
     const api = getApi();
     if (!api?.python?.run) {
-      ctx.log('warn', 'ℹ️ 运行 Python 需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { ...empty, error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 运行 Python 需要桌面版（当前环境不可用，已跳过）');
+      return { ...empty, error: '需要桌面版' };
     }
 
     const payload = {
@@ -296,7 +295,7 @@ export function registerPythonExecutors(register: RegisterFn) {
   register('python.callModule', async (ctx) => {
     const { module, function: functionName, args, kwargs, resultVariable, moduleDirs, workDir, timeout } = ctx.config;
     const interp = interpreterPayload(ctx.config);
-    const empty = { result: null as any, resultJson: '', success: false, error: '需要 Electron 桌面版', stderr: '' };
+    const empty = { result: null as any, resultJson: '', success: false, error: '需要桌面版', stderr: '' };
 
     const moduleName = String(module ?? '').trim();
     const fnName = String(functionName ?? '').trim();
@@ -314,8 +313,8 @@ export function registerPythonExecutors(register: RegisterFn) {
 
     const api = getApi();
     if (!api?.python?.run) {
-      ctx.log('warn', 'ℹ️ 调用 Python 模块需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { ...empty, error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 调用 Python 模块需要桌面版（当前环境不可用，已跳过）');
+      return { ...empty, error: '需要桌面版' };
     }
 
     const payload = {
@@ -384,8 +383,8 @@ export function registerPythonExecutors(register: RegisterFn) {
 
     const api = getApi();
     if (!api?.python?.pipInstall) {
-      ctx.log('warn', 'ℹ️ 安装 Python 包需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { ...empty, error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 安装 Python 包需要桌面版（当前环境不可用，已跳过）');
+      return { ...empty, error: '需要桌面版' };
     }
 
     const url = resolveMirrorUrl(mirror, mirrorUrl);
@@ -432,8 +431,8 @@ export function registerPythonExecutors(register: RegisterFn) {
 
     const api = getApi();
     if (!api?.python?.detect) {
-      ctx.log('warn', 'ℹ️ 检查 Python 环境需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { ...empty, error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 检查 Python 环境需要桌面版（当前环境不可用，已跳过）');
+      return { ...empty, error: '需要桌面版' };
     }
 
     let info: any = null;
@@ -486,8 +485,8 @@ export function registerPythonExecutors(register: RegisterFn) {
 
     const api = getApi();
     if (!api?.python?.openModulesDir) {
-      ctx.log('warn', 'ℹ️ 打开 Python 模块目录需要 Electron 桌面版（当前环境不可用，已跳过）');
-      return { ...empty, error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 打开 Python 模块目录需要桌面版（当前环境不可用，已跳过）');
+      return { ...empty, error: '需要桌面版' };
     }
 
     let res: any = null;

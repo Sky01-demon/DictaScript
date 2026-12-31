@@ -7,7 +7,7 @@
  *    不再假装成功，也不抛不可读的 TypeError。
  *  - window.rpaNext：新能力（UIA 元素自动化、窗口、全局录制、AI），供新组件与编辑器 AI 助手使用。
  *
- * 在 Electron 或纯浏览器预览里调用 installTauriBridge() 是空操作。
+ * 在非 Tauri 环境（例如纯浏览器预览）里调用 installTauriBridge() 是空操作。
  */
 import { isTauriRuntime } from '../utils/runtime';
 import { prepareDesktopDrag } from '../utils/desktop-drag';

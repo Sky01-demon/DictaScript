@@ -64,6 +64,8 @@ export function validateFlow(nodes: Node[], edges: Edge[]): FlowValidationResult
   // 4. Required properties
   for (const node of nodes) {
     const data = node.data as any;
+    // 禁用节点运行时会跳过（开始节点除外），不要求用户填完必填项；重新启用后校验恢复。
+    if (data?.disabled === true && data?.activityType !== 'start') continue;
     const activity = getActivityByType(data?.activityType);
     if (!activity) continue;
     const config = data?.config || {};

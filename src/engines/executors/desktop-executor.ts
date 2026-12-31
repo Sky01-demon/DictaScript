@@ -12,7 +12,7 @@ function getApi(): any {
 /** 图像识别定位：找模板图在屏幕上的中心坐标 */
 async function locateByImage(ctx: ExecutionContext, templatePath: string, threshold: number): Promise<{ x: number; y: number } | null> {
   const api = getApi();
-  if (!api?.readFile) throw new Error('图像识别需要 Electron 桌面版');
+  if (!api?.readFile) throw new Error('图像识别需要桌面版');
   const screen = await loadPixels(await captureScreen());
   const base64 = await api.readFile(templatePath, 'base64');
   const template = await loadPixels(`data:image/png;base64,${String(base64).replace(/^data:[^,]+,/, '')}`);
@@ -34,7 +34,7 @@ export function registerDesktopExecutors(register: RegisterFn) {
 
     const api = getApi();
     if (!api?.desktopClick) {
-      ctx.log('warn', '⚠️ 桌面鼠标控制需要 Electron 桌面版');
+      ctx.log('warn', '⚠️ 桌面鼠标控制需要桌面版');
       return { success: false };
     }
 
@@ -71,7 +71,7 @@ export function registerDesktopExecutors(register: RegisterFn) {
     ctx.log('info', `🖱️ 鼠标移动到 (${x || 0}, ${y || 0})${Number(duration) > 0 ? ` (用时 ${duration}ms)` : ''}`);
     const api = getApi();
     if (!api?.desktopClick) {
-      ctx.log('warn', '⚠️ 桌面鼠标控制需要 Electron 桌面版');
+      ctx.log('warn', '⚠️ 桌面鼠标控制需要桌面版');
       return { success: false };
     }
     try {
@@ -156,7 +156,7 @@ export function registerDesktopExecutors(register: RegisterFn) {
       }
       return { success: true };
     }
-    ctx.log('warn', '⚠️ 桌面键盘控制需要 Electron 桌面版');
+    ctx.log('warn', '⚠️ 桌面键盘控制需要桌面版');
     return { success: false };
   });
 
@@ -175,7 +175,7 @@ export function registerDesktopExecutors(register: RegisterFn) {
         return { success: false, error: err.message };
       }
     }
-    ctx.log('warn', '⚠️ 桌面快捷键需要 Electron 桌面版');
+    ctx.log('warn', '⚠️ 桌面快捷键需要桌面版');
     return { success: false };
   });
 
@@ -208,7 +208,7 @@ export function registerDesktopExecutors(register: RegisterFn) {
       }));
       return { success: true };
     }
-    ctx.log('warn', '⚠️ 桌面滚动需要 Electron 桌面版');
+    ctx.log('warn', '⚠️ 桌面滚动需要桌面版');
     return { success: false };
   });
 
@@ -241,7 +241,7 @@ export function registerDesktopExecutors(register: RegisterFn) {
       else if (action === 'restore' || action === 'activate') { /* 浏览器无法恢复窗口 */ }
       return { success: true };
     }
-    ctx.log('warn', '⚠️ 窗口操作需要 Electron 桌面版');
+    ctx.log('warn', '⚠️ 窗口操作需要桌面版');
     return { success: false };
   });
 }

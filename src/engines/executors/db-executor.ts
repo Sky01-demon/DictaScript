@@ -1,8 +1,7 @@
 /**
  * 数据库执行器（连接 / 执行 SQL / 断开）。
  *
- * 驱动（mysql2 / pg / mssql / sql.js）全部在主进程 electron/db-manager.ts 里懒加载，
- * 渲染进程只经 preload 的 electronAPI.db 调用。这里做两件事：
+ * 驱动与连接管理由桌面后端负责，渲染进程只经兼容桥接的 electronAPI.db 调用。这里做两件事：
  *   1. 面板字段 → IPC 参数（例如「参数」允许 JSON 数组 / 真数组 / 逗号分隔三种写法）
  *   2. 结果按面板声明的输出回填变量（SELECT 存行列表，增删改存受影响行数）
  * 没有桌面版时降级提示，不抛错中断流程。
@@ -41,7 +40,7 @@ export function oneLineSql(sql: string, max = 120): string {
 function dbApi(ctx: ExecutionContext, feature: string): any {
   const api = getApi();
   if (!api?.db) {
-    ctx.log('warn', `ℹ️ ${feature}需要 Electron 桌面版（当前环境不可用，已跳过）`);
+    ctx.log('warn', `ℹ️ ${feature}需要桌面版（当前环境不可用，已跳过）`);
     return null;
   }
   return api.db;

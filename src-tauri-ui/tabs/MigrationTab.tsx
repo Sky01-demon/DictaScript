@@ -20,7 +20,7 @@ const DONE = [
 const NEXT = [
   ['主编辑器 UI 迁移', '把现有 React 编辑器（画布/清单/属性/组件库/输出面板）装进 Tauri 壳；提供 electronAPI → Tauri/Python 的兼容层', 'next'],
   ['流程组件接入新后端', '把 uia.* / window.* / recorder.* / ai.* 做成流程组件（元素库支持桌面元素、属性面板支持桌面元素拾取）', 'next'],
-  ['浏览器自动化迁移', 'Playwright（Python 或 Rust 侧）替代 Electron 里的浏览器管理；插件打包/拾取服务随之迁移', 'todo'],
+  ['浏览器自动化接入', '由 Python 后端提供 Playwright 浏览器管理、插件打包与拾取服务', 'todo'],
   ['其余组件迁移', '邮件、数据库、Office 文档、进程管理、文件/系统/对话框、Python 组件、定时任务、机器人导出', 'todo'],
   ['AI 深度集成', '编辑器内 AI 助手（自然语言改流程）、报错诊断、元素定位兜底（视觉/语义）、批量数据处理', 'next'],
   ['正式安装包', 'NSIS 安装包、自动更新、代码签名；当前免安装目录（exe + WebView2Loader.dll + runtime/）已跑通', 'next'],
@@ -31,7 +31,7 @@ const CONSTRAINTS = [
   ['crate-type', 'Rust GNU 工具链链接 cdylib 时会出现 export ordinal too large；Tauri 桌面应用只需把 [lib] crate-type 设为 ["rlib"]。'],
   ['Nuitka + Python 3.13', 'Nuitka 4.4.3 不允许 Python 3.13 使用 --mingw64；项目改用 Python 3.12 虚拟环境，并加 --experimental=force-accept-windows-gcc 接受 MSYS2 gcc。'],
   ['加固 ≠ 加密', 'Nuitka 加固能对抗 strings / 解包 / 静态扫描，但密钥随包分发，挡不住调试器与内存转储；API Key、账号等真正机密不要放客户端。'],
-  ['Electron 为遗留入口', '旧 Electron 代码暂保留供对照；默认构建和发布入口为 Tauri 版，新部署请勿使用 Electron。'],
+  ['Electron 已移除', '旧 Electron 主进程、构建入口与依赖已从仓库移除；默认构建和发布入口均为 Tauri 版。'],
 ];
 
 const MigrationTab: React.FC<Props> = ({ info }) => {

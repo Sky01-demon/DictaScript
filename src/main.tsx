@@ -13,7 +13,7 @@ import { installTauriBridge } from './tauri/bridge';
 // 画出第一帧之前就把主题令牌写进 :root：不然会先按样式表里的兜底色闪一下再变成用户选的主题
 applyThemeTokens(useUIStore.getState().theme);
 
-// 在 Tauri 壳里安装 electronAPI / rpaNext 兼容层（Electron 与浏览器预览里是空操作，必须在渲染前完成）
+// 在 Tauri 壳里安装 electronAPI / rpaNext 兼容层（纯浏览器预览里是空操作，必须在渲染前完成）
 installTauriBridge();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
