@@ -6,7 +6,7 @@
  */
 import { ExecutionContext } from './activity-router';
 
-/** 桌面版暴露给渲染进程的 API（无 Electron 时返回 undefined，调用方自行降级） */
+/** 桌面版暴露给渲染进程的 API（无桌面桥接时返回 undefined，调用方自行降级） */
 export function getApi(): any {
   return typeof window !== 'undefined' ? (window as any).electronAPI : undefined;
 }

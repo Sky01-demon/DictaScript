@@ -6,7 +6,7 @@
  *  - 全局录制由 Python 后端用 pynput 抓整个 Windows 桌面的鼠标/键盘，能直接录其他软件里的操作。
  *
  * 生成节点仍复用现有桌面组件（desktop.mouseClick / keyboard / hotkey / scroll / window 与 flow.wait），
- * 这样在 Next 版里由 Python 桌面命令执行，在 Electron 版里也是熟悉的组件。
+ * 由 Python 桌面命令执行。
  */
 import { getActivityByType } from '../activities';
 

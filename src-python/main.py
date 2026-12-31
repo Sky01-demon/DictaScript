@@ -934,7 +934,7 @@ def desktop_window(action: str = "maximize", title: str = "") -> dict:
         raise _err(exc)
 
 
-# ==================== browser（Playwright；替代 Electron 的 browser:* IPC） ====================
+# ==================== browser（Playwright；对应桌面桥接的 browser:* 命令） ====================
 @app.command("browser.open")
 def browser_open(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
     try:

@@ -1,7 +1,7 @@
 """Python 组件支持：探测解释器 / 运行脚本或内联代码 / pip 安装卸载 / 自定义模块目录。
 
-与 Electron 的 electron/python-manager.ts 同语义、同返回字段（camelCase 顶层键），
-前端 python-executor.ts 与 PythonEnvModal 无需改动；仅把 Node 的 spawn 换成 Python subprocess。
+与既有桌面组件同语义、同返回字段（camelCase 顶层键），
+前端 python-executor.ts 与 PythonEnvModal 通过桌面桥接调用 Python subprocess。
 """
 from __future__ import annotations
 

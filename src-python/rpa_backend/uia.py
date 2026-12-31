@@ -74,7 +74,7 @@ def _ensure_com() -> None:
         # public functions are dispatched to the resident UIA thread below;
         # this STA init is the only fallback if a private helper is called on
         # an already-owning thread.
-        ctypes.windll.ole32.CoInitializeEx(None, 0x0)
+        ctypes.windll.ole32.CoInitializeEx(None, 0x2)
     except Exception:
         pass
     _com_tls.ready = True
@@ -802,15 +802,18 @@ def set_value(description: dict, text: str, mode: str = "auto", clear: bool = Tr
             except Exception:
                 readonly = False
             if not readonly:
-                try:
-                    p.SetValue(text)
-                    time.sleep(0.08)
-                    readback = None if is_password else _read_value(ctrl)
-                    if mode == "value" or is_password or (readback is not None and readback.rstrip("\r") == text):
-                        return {"ok": True, "method": "value", "readback": readback}
-                except Exception as exc:
-                    if mode == "value":
-                        raise UiaError("set_value_failed", f"ValuePattern 写入失败：{exc}")
+                cur_val = "" if clear else _read_value(ctrl)
+                if clear or cur_val is not None:
+                    target_text = (cur_val or "") + text
+                    try:
+                        p.SetValue(target_text)
+                        time.sleep(0.08)
+                        readback = None if is_password else _read_value(ctrl)
+                        if mode == "value" or is_password or (readback is not None and readback.rstrip("\r") == target_text):
+                            return {"ok": True, "method": "value", "readback": readback}
+                    except Exception as exc:
+                        if mode == "value":
+                            raise UiaError("set_value_failed", f"ValuePattern 写入失败：{exc}")
         elif mode == "value":
             raise UiaError("no_value_pattern", "该元素不支持 ValuePattern（请改用 mode=keys）")
 

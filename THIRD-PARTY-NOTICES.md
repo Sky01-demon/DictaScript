@@ -8,7 +8,6 @@
 - 范围：Tauri 主平台、Python 后端、语音助手、浏览器扩展、构建脚本与随仓库提供的运行时代码。
 - 源码仓库不含 `release*`、`.venv`、模型权重、插件私钥或真实配置；`build-assets/`、`release-tauri/`、`release-voice/`、`release/` 均被忽略。
 - [Releases](https://github.com/Sky01-demon/DictaScript/releases) 中的 Windows 安装包含 DictaScript 主平台、语音助手、语音模型以及项目/第三方许可材料。安装目录根部包含 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`，`licenses/` 目录包含许可原文与依赖清单。
-- 旧 `electron/` 入口仅历史兼容；若构建/分发 Electron 版本，还涉及 Electron/Chromium/Node.js/FFmpeg/NSIS 等，本文件不覆盖该二进制的完整再分发合规。当前发布路径为 Tauri。
 
 ## 2. 关键事项
 
@@ -20,7 +19,6 @@
 | **sherpa-onnx** | 语音识别运行时/工具，Apache-2.0；见 `licenses/sherpa-onnx-LICENSE.txt`。 |
 | **PyInstaller（语音 EXE 构建工具）** | 仅构建期使用；语音 PYZ 中已排除 `PyInstaller`、`altgraph`、`pefile`、`win32ctypes`、`setuptools`。PyInstaller 为 GPLv2-or-later 且带 bootloader 例外；许可文本见 `licenses/build-tools/PyInstaller-COPYING.txt` 与 `PyInstaller-hooks-contrib-LICENSE.txt`。 |
 | **Nuitka（AGPLv3 + Runtime Library Exception v1.0）** | 主平台 `runtime.exe` 的构建工具；不是把 Nuitka 自身当作普通运行时依赖分发。其运行时库/生成代码受 Nuitka Runtime Library Exception 约束；许可/例外说明见 `licenses/build-tools/Nuitka-LICENSE.txt`、`Nuitka-LICENSE-RUNTIME.txt`、`Nuitka-NOTICE.txt`。 |
-| **Electron / Chromium / Node / FFmpeg** | 旧 Electron 构建才涉及；`release/` 不在仓库。若分发旧包，需附 Electron/Chromium/Node 等许可文本并完整核对；当前默认构建与发布路径是 Tauri。 |
 | **WebView2 Runtime** | 由 Windows/微软提供。安装包使用 Tauri 的 `embedBootstrapper` 模式引导 WebView2；相关系统组件适用微软的条款。 |
 | **第三方系统与数据** | 本仓库不授权你使用他人模型、网站、ERP、微信或企业系统；请自行确认账号授权、数据合规与第三方条款。 |
 
@@ -59,9 +57,8 @@ SenseVoiceSmall 署名：
 
 ## 5. npm / Node 依赖
 
-- `package-lock.json` 已提交；当前清单包含 872 个包条目（268 个 production、592 个 development、12 个 optional），见 [licenses/npm-packages.csv](licenses/npm-packages.csv)。按实际选择与署名要求处理 MIT、ISC、Apache-2.0、BSD、CC-BY-4.0（caniuse-lite，开发依赖）等许可。
+- `package-lock.json` 已提交；当前清单包含 468 个包条目（268 个 production、188 个 development、12 个 optional），见 [licenses/npm-packages.csv](licenses/npm-packages.csv)。按实际选择与署名要求处理 MIT、ISC、Apache-2.0、BSD、CC-BY-4.0（caniuse-lite，开发依赖）等许可。
 - 需注意的组合许可：`jszip` 为 MIT OR GPL（可选 MIT）；`caniuse-lite` 为 CC-BY-4.0；`@zone-eu/mailsplit` 为 MIT OR EUPL（选 MIT）。
-- Electron 33 / electron-builder 25 等仅旧入口使用；默认 `npm run build` 为 Tauri 前端，不再默认打包 Electron。
 
 ## 6. Rust / Tauri 与 vendored 组件
 

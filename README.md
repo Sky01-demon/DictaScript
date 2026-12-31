@@ -1,28 +1,34 @@
 # DictaScript
 
-DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，附带一个可独立使用的语音助手。
+[![License: Apache-2.0](https://img.shields.io/github/license/Sky01-demon/DictaScript?style=flat-square)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Sky01-demon/DictaScript?style=flat-square)](https://github.com/Sky01-demon/DictaScript/releases)
+[![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?style=flat-square)](#快速开始)
 
-本仓库只包含两个产品：**DictaScript 自动化流程平台** 与 **DictaScript 语音助手**。
+[English](README.en.md) | 简体中文
 
-## 下载安装
+DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，安装包同时附带桌面语音助手。
 
-- 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布，下载最新的 `DictaScript-Setup-0.9.0.exe`。
-- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台、语音助手、语音模型及许可材料；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供供旧版/独立使用。
+本仓库只包含两个产品：**DictaScript 自动化流程平台** 与 **DictaScript 语音助手**。随包版与独立桌面助手的入口、默认热键和设置边界见[下方对照](#平台随包版与独立桌面助手)。
+
+![DictaScript 流程画布：打开示例订单后台、提取今日订单、按订单数分支并推送通知或记录日志](docs/assets/canvas-example.png)
+
+*流程画布示例（合成数据）：打开示例订单后台 → 提取今日订单 → 按订单数分支 → 推送通知 / 记录日志。*
+
+## 快速开始
+
+### 下载安装
+
+- 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布；当前最新版本为 `v0.9.0`，下载 `DictaScript-Setup-0.9.0.exe`。
+- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台、语音助手、语音模型及许可材料；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供。
 - 当前安装包未做正式 Authenticode 代码签名，Windows 可能显示未知发布者提示；校验值见对应 Release。
 
-## 仓库结构
+### 跑通第一条流程
 
-| 路径 | 说明 |
-| --- | --- |
-| `src/`、`index.html`、`vite.config.ts` | 自动化流程平台的 React + Vite 界面（画布、清单、组件库、属性面板、AI 助手等） |
-| `src-tauri/` | DictaScript 的 Tauri 2 桌面壳（Rust） |
-| `src-python/` | 平台 Python 后端：窗口/UIA、浏览器自动化、键鼠、文件、邮件、数据库、Office、调度等 |
-| `src-tauri-ui/` | 桌面元素 / 窗口 / 录制 / AI 的 Tauri 工作台界面（`npm run tauri:workbench`） |
-| `electron/` | 早期 Electron 桌面版的主进程代码（仍可单独构建） |
-| `desktop-agent/` | **DictaScript 语音助手**（独立浮窗、语音识别、指令路由、安全门、脚本录制、长任务） |
-| `browser-extension/` | 浏览器元素拾取器（页面元素定位） |
-| `vendor/tauri-plugin-py-runtime/` | 随仓库提供的 Tauri Python 运行时插件（构建依赖） |
-| `scripts/` | 构建、打包、自测与端到端测试脚本 |
+1. 启动 DictaScript，画布会从「开始」节点起步。
+2. 从左侧组件库拖入一个组件，它会自动接在流程末尾。第一次试跑可以用 **数据处理 → 设置变量** 或 **系统交互 → 输出日志**。
+3. 选中节点后填写参数，然后点击工具栏的 **运行**。结果会显示在底部的 **运行日志 / 变量 / 输出结果** 标签页。
+4. 需要桌面、浏览器或文件自动化时，从组件库添加对应组件，配置目标元素或路径后再点 **运行** 调试。
+5. 点击工具栏的 **语音助手** 可打开随包助手；默认语音热键为 `Ctrl+Alt+V`。
 
 ## 自动化流程平台
 
@@ -32,7 +38,51 @@ DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，�
 - 丰富的内置组件：文件、进程、Python、通知、截图、邮件、数据库、Office/PDF、定时任务等。
 - AI 助手：使用 OpenAI 兼容接口生成/修复流程与执行 AI 组件；配置只保存在本机。
 - 可导出独立的可运行机器人目录（`.rpa.json` 流程文件 / 双击即运行的 EXE）。
-- 当前主桌面壳为 **Tauri 2**（`src-tauri/` + `src-python/`），`electron/` 为旧版主进程代码。
+- 当前桌面版基于 **Tauri 2**（`src-tauri/` + `src-python/`）。
+
+## DictaScript 语音助手
+
+位于 `desktop-agent/`，是平台随包的 Windows 桌面浮窗（pywebview/WebView2）：
+
+### 平台随包版与独立桌面助手
+
+平台工具栏打开的是随包版（启动安装目录中的 `voice-assistant\DictaScript 语音助手.exe`）。另有一个维护在[单独仓库](https://github.com/Sky01-demon/DictaScript-VoiceAssistant)的独立桌面助手发行版。两者入口、默认热键和设置均不互通：
+
+| 想使用哪一份 | 从哪里打开 | 默认语音热键 | 设置与脚本 |
+| --- | --- | --- | --- |
+| 平台随包语音助手 | 平台工具栏，启动安装目录中的随包程序 | `Ctrl+Alt+V` | 默认复用平台 AI 配置；其他设置与数据由随包助手单独保存 |
+| [独立桌面助手](https://github.com/Sky01-demon/DictaScript-VoiceAssistant) | [独立版 Releases](https://github.com/Sky01-demon/DictaScript-VoiceAssistant/releases) 的安装包或便携包 | `Ctrl+Alt+D` | 程序、模型设置和脚本库均独立，不会自动沿用平台的配置或脚本 |
+
+随包助手默认读取平台 AI 配置（`%APPDATA%\free-rpa\ai-config.json`）；它自己的设置文件默认是 `%APPDATA%\free-rpa\desktop-agent.json`，数据与脚本默认在 `%USERPROFILE%\rpa-agent-data`（可用环境变量覆盖）。独立版的设置和脚本不会与随包版自动同步。
+
+- 本地语音识别：默认离线 **SenseVoiceSmall int8**（sherpa-onnx）；说完约 0.5 秒静音自动结束（Silero VAD）；也支持 SAPI / 云端 / 本地 OpenAI 兼容识别路线。
+- 输入方式：语音或直接打字；快捷指令走本机确定性路由，不截图、不调用模型。
+- 浮窗：可拖动、可一键收成 52px 单行条，单行仍可输入、发送、停止、切换模式。
+- 三种模式：**单次指令**、**持续对话**（自动再听，说「退出对话」退出）、**长任务**（可见步骤计划、逐步执行与验证、步数/重试/时限护栏）。
+- 安全门：高风险动作先确认；可对普通高风险类别**永久授权**（默认关闭；payment/credential 不纳入一键授权，可随时撤销）。
+- 录制与脚本：录制真实操作生成可复用脚本，敏感输入不落盘；结束录制后立即返回，脚本后台编译。
+
+```powershell
+# 开发环境依赖（也依赖仓库内 src-python 的后端模块）
+python -m pip install -r desktop-agent/requirements.txt
+
+# 直接运行浮窗
+python desktop-agent/agent.py --ui
+
+# 构建语音助手可执行文件（PyInstaller onedir）
+python desktop-agent/build_voice_exe.py
+```
+
+更多细节见 [`desktop-agent/README.md`](desktop-agent/README.md)。
+
+## 隐私与安全
+
+- API Key、模型配置、用户数据与日志存放在本机用户数据目录，不在仓库中；`.env`、私钥、本地配置、录制数据均被 `.gitignore` 排除。
+- 语音、模型与浏览器数据默认仅使用本机资源；使用云端模型时，仅发送完成当前指令所需的内容。
+- 高风险动作经过本机安全门确认；默认不会静默执行支付、凭据等敏感操作。
+- 本软件不包含遥测与云端数据上报逻辑。
+
+## 开发
 
 ### 构建与运行
 
@@ -59,45 +109,20 @@ node scripts/tauri-installer.mjs --skip-build
 
 构建脚本头部说明了所需的工具链路径与环境变量覆盖方式（`RPA_TOOLCHAIN`、`RPA_TARGET_DIR`、`RPA_ASSETS_DIR` 等）。Python 后端依赖见 `src-python/pyproject.toml`。
 
-Electron 旧版入口：
+### 仓库结构
 
-```powershell
-npm run electron:dev
-npm run electron:build
-```
+| 路径 | 说明 |
+| --- | --- |
+| `src/`、`index.html`、`vite.config.ts` | 自动化流程平台的 React + Vite 界面（画布、清单、组件库、属性面板、AI 助手等） |
+| `src-tauri/` | DictaScript 的 Tauri 2 桌面壳（Rust） |
+| `src-python/` | 平台 Python 后端：窗口/UIA、浏览器自动化、键鼠、文件、邮件、数据库、Office、调度等 |
+| `src-tauri-ui/` | 桌面元素 / 窗口 / 录制 / AI 的 Tauri 工作台界面（`npm run tauri:workbench`） |
+| `desktop-agent/` | **DictaScript 语音助手**（独立浮窗、语音识别、指令路由、安全门、脚本录制、长任务） |
+| `browser-extension/` | 浏览器元素拾取器（页面元素定位） |
+| `vendor/tauri-plugin-py-runtime/` | 随仓库提供的 Tauri Python 运行时插件（构建依赖） |
+| `scripts/` | 构建、打包、自测与端到端测试脚本 |
 
-## DictaScript 语音助手
-
-位于 `desktop-agent/`，是一个独立的 Windows 桌面浮窗（pywebview/WebView2）：
-
-- 本地语音识别：默认离线 **SenseVoiceSmall int8**（sherpa-onnx）；说完约 0.5 秒静音自动结束（Silero VAD）；也支持 SAPI / 云端 / 本地 OpenAI 兼容识别路线。
-- 输入方式：语音或直接打字；快捷指令走本机确定性路由，不截图、不调用模型。
-- 浮窗：可拖动、可一键收成 52px 单行条，单行仍可输入、发送、停止、切换模式。
-- 三种模式：**单次指令**、**持续对话**（自动再听，说「退出对话」退出）、**长任务**（可见步骤计划、逐步执行与验证、步数/重试/时限护栏）。
-- 安全门：高风险动作先确认；可对普通高风险类别**永久授权**（默认关闭；payment/credential 不纳入一键授权，可随时撤销）。
-- 录制与脚本：录制真实操作生成可复用脚本，敏感输入不落盘；结束录制后立即返回，脚本后台编译。
-
-```powershell
-# 开发环境依赖（也依赖仓库内 src-python 的后端模块）
-python -m pip install -r desktop-agent/requirements.txt
-
-# 直接运行浮窗
-python desktop-agent/agent.py --ui
-
-# 构建独立语音助手（PyInstaller onedir）
-python desktop-agent/build_voice_exe.py
-```
-
-更多细节见 [`desktop-agent/README.md`](desktop-agent/README.md)。
-
-## 隐私与安全
-
-- API Key、模型配置、用户数据与日志存放在本机用户数据目录，不在仓库中；`.env`、私钥、本地配置、录制数据均被 `.gitignore` 排除。
-- 语音、模型与浏览器数据默认仅使用本机资源；使用云端模型时，仅发送完成当前指令所需的内容。
-- 高风险动作经过本机安全门确认；默认不会静默执行支付、凭据等敏感操作。
-- 本软件不包含遥测与云端数据上报逻辑。
-
-## 浏览器插件签名私钥
+### 浏览器插件签名私钥
 
 `build-assets/extension-key.pem` 是浏览器插件的 CRX3 私有签名密钥，已被 `.gitignore` 排除、**不在仓库里**。全新克隆后不要复用别人的密钥：
 

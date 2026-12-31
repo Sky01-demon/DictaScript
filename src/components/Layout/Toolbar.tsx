@@ -178,7 +178,7 @@ const Toolbar: React.FC = () => {
       return;
     }
 
-    // Electron 版：保持原有界面内录制
+    // 非 Tauri 环境：保持原有界面内录制
     if (isRecording) {
       const events = recorder.stop();
       setIsRecording(false);
@@ -312,7 +312,7 @@ const Toolbar: React.FC = () => {
 
   const handlePluginMenu = useCallback(async (key: string) => {
     const api = (window as any).electronAPI;
-    if (!api?.installBrowserExtension) { message.warning('需要 Electron 桌面版'); return; }
+    if (!api?.installBrowserExtension) { message.warning('需要桌面版'); return; }
 
     // 诊断：不改任何东西，只回报现状；需要动浏览器时给出直达按钮
     // 零点击路径：随应用分发的 Chromium，插件随启动加载
@@ -396,7 +396,7 @@ const Toolbar: React.FC = () => {
 
   const handleLaunchBrowser = useCallback(async (browser: 'chrome' | 'edge' | 'chromium') => {
     const api = (window as any).electronAPI;
-    if (!api?.launchBrowserWithExtension) { message.warning('需要 Electron 桌面版'); return; }
+    if (!api?.launchBrowserWithExtension) { message.warning('需要桌面版'); return; }
     const label = browser === 'edge' ? 'Edge' : browser === 'chromium' ? '内置 Chromium' : 'Chrome';
     // 启动含「等调试端口」环节，耗时可能到十几秒；用带说明的 loading 让用户明确知道在处理中
     const hide = message.loading(
@@ -536,7 +536,7 @@ const Toolbar: React.FC = () => {
 
   const handleExportExe = async () => {
     const api = (window as any).electronAPI?.robot;
-    if (!api?.exportTo) { message.warning('需要 Electron 桌面版'); return; }
+    if (!api?.exportTo) { message.warning('需要桌面版'); return; }
     const name = exportName.trim() || workflow.name || '我的机器人';
     setExporting(true);
     try {

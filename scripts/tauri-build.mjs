@@ -105,9 +105,6 @@ const env = {
   PYTHONUTF8: '1',
   PYTHONIOENCODING: 'utf-8',
 };
-// 本会话可能带 ELECTRON_RUN_AS_NODE，对 Tauri 无影响，但避免继承到子进程造成混淆
-delete env.ELECTRON_RUN_AS_NODE;
-
 // ---------- 2. 前端 ----------
 if (!noUi) {
   // 主编辑器（React + Vite）构建到 dist/，Tauri 壳（frontendDist=../dist）直接嵌入

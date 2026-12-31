@@ -1,6 +1,6 @@
 /**
  * 组件体检 CLI：npm run audit
- * 逻辑在 scripts/audit-lib.ts（自测也用同一份，保证两边标准一致）。
+ * 逻辑在 scripts/audit-lib.ts。
  */
 import { runComponentAudit, KIND_LABELS, KIND_ORDER, Finding } from './audit-lib';
 

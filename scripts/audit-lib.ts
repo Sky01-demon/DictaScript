@@ -10,12 +10,12 @@
  * 每个 select 属性都会按它的每个选项各跑一遍（配置读取/返回/调用取并集），
  * 这样才能覆盖「点击模式=图像识别」这类只在特定选项下才走到的分支。
  *
- * 用法：CLI 见 scripts/audit-components.ts；自测见 scripts/selftest.ts。
+ * 用法：CLI 见 scripts/audit-components.ts。
  */
 import { allActivities } from '../src/activities';
 import { executeActivity, ExecutionContext } from '../src/engines/executors/activity-router';
 import { buildXlsx } from '../src/utils/xlsx';
-import { buildNameMatcher } from '../electron/fs-list-filter';
+import { buildNameMatcher } from './file-name-filter';
 import { ELEMENT_PROPS, elementRefKey } from '../src/engines/element-ref';
 import type { ActivityDefinition, PageObject } from '../src/types';
 import * as fsp from 'node:fs/promises';
@@ -81,7 +81,7 @@ const INTENTIONAL_THROW: Record<string, RegExp> = {
 };
 
 /** 环境依赖类错误（Node 自检里跑不了，不算缺陷） */
-const ENV_ERROR = /需要 Electron|需要桌面版|不支持|当前环境|tesseract|OpenCV/i;
+const ENV_ERROR = /需要桌面版|不支持|当前环境|tesseract|OpenCV/i;
 
 /** 「按用户选的级别打日志」本身就是这些组件的功能，它输出 error 级日志不算缺陷 */
 const LOGGING_COMPONENTS = new Set(['system.log']);
@@ -275,7 +275,7 @@ function fixturesFor(type: string, f: Fixtures): Record<string, any> {
     'system.startProcess': { filePath: 'notepad.exe', args: '', workDir: '', waitForExit: false, windowStyle: 'normal' },
     'system.killProcess': { target: 'notepad' },
     'system.listProcess': { nameFilter: 'node', resultVariable: 'auditProcs' },
-    // Python：真实执行在主进程（electron/python-manager.ts），体检只核对「面板字段 → 参数」与输出回填
+    // Python：真实执行在桌面后端，体检只核对「面板字段 → 参数」与输出回填
     'python.run': { source: 'code', scriptPath: '', code: 'print("hi")', args: 'a "b c"', outputMode: 'json', resultVariable: 'auditPyRun', workDir: '', moduleDirs: '', interpreter: 'auto', interpreterPath: '', timeout: 5 },
     'python.callModule': { module: 'math', function: 'sqrt', args: '[4]', kwargs: '{}', resultVariable: 'auditPyCall', workDir: '', moduleDirs: '', interpreter: 'auto', interpreterPath: '', timeout: 5 },
     'python.pipInstall': { packages: 'requests,pandas', mirror: 'tsinghua', mirrorUrl: '', upgrade: true, userSite: false, resultVariable: 'auditPipResult', interpreter: 'auto', interpreterPath: '', timeout: 5 },
@@ -370,7 +370,7 @@ function createMock() {
       },
       fsList: async (dir: string, opts?: { filter?: string; recursive?: boolean }) => {
         calls.push('fsList');
-        // 与主进程同一份过滤规则（electron/fs-list-filter.ts），体检才能反映用户的真实输入
+        // 与桌面后端同一份过滤规则（file-name-filter.ts），体检才能反映用户的真实输入
         const matched = buildNameMatcher(opts?.filter);
         const files: string[] = [];
         const dirs: string[] = [];
@@ -434,8 +434,8 @@ function createMock() {
         setActive: async () => { calls.push('browser.setActive'); }, close: async () => {}, closeAll: async () => {},
         download: async () => { calls.push('browser.download'); return { success: true, fileName: 'mock-download.xlsx', path: 'C:/tmp/mock-download.xlsx' }; },
       },
-      // 邮件 / 数据库 / 办公文档 / 进程管理：真实实现在主进程（electron/*-manager.ts），
-      // 体检在 Node 里跑，只能桩掉 IPC 这一段：验的是「参数拼对没、输出回填没」。真实行为由真机 e2e 覆盖。
+      // 邮件 / 数据库 / 办公文档 / 进程管理：真实实现在桌面后端，
+      // 体检在 Node 里跑，只能桩掉桌面桥接这一段：验的是「参数拼对没、输出回填没」。真实行为由真机 e2e 覆盖。
       mail: {
         send: async () => { calls.push('mail.send'); return { messageId: '<mock@free-rpa>', accepted: ['a@x.com'] }; },
         receive: async () => { calls.push('mail.receive'); return { messages: [{ uid: 1, subject: '体检邮件', from: 'a@x.com', to: 'me@example.com', date: '2024-01-01 10:00', seen: false, attachments: [{ name: 'a.pdf', size: 1024 }] }], count: 1 }; },

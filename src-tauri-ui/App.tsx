@@ -128,7 +128,7 @@ const App: React.FC = () => {
 
       <div className="app-foot">
         <span>DictaScript v{info?.version || '0.1.0'} · Tauri 2 + tauri-plugin-py-runtime</span>
-        <span>旧 Electron 入口仅作历史兼容；请优先使用 Tauri 版</span>
+        <span>当前仅维护 Tauri 2 + Python 后端桌面版</span>
       </div>
     </div>
   );

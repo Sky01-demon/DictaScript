@@ -1,8 +1,8 @@
 /**
  * 办公文档执行器（PDF / Word）。
  *
- * 真正的解析与生成在主进程 electron/office-manager.ts（pdf-lib / pdf-parse / mammoth / docx，
- * Word→PDF 走本机 COM），渲染进程只经 preload 的 electronAPI.office 调用。
+ * PDF 与 Word 的解析/生成由桌面后端负责（Word→PDF 走本机 COM），
+ * 渲染进程只经兼容桥接的 electronAPI.office 调用。
  * 这里把面板字段翻译成调用参数，并把内容/路径回填成变量。
  */
 import { ExecutionContext } from './activity-router';
@@ -21,7 +21,7 @@ export function splitPaths(raw: any): string[] {
 function officeApi(ctx: ExecutionContext, feature: string): any {
   const api = getApi();
   if (!api?.office) {
-    ctx.log('warn', `ℹ️ ${feature}需要 Electron 桌面版（当前环境不可用，已跳过）`);
+    ctx.log('warn', `ℹ️ ${feature}需要桌面版（当前环境不可用，已跳过）`);
     return null;
   }
   return api.office;

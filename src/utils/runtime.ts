@@ -1,9 +1,9 @@
 /**
  * 运行环境判断与 Next 能力入口。
  *
- * - Electron 桌面版：只有 window.electronAPI；
  * - DictaScript（Tauri 2 + Python 后端）：除了兼容旧界面的 electronAPI 外，还有 window.rpaNext
  *   （uia / window / recorder / ai 等新能力，直连 Python 后端）。
+ * - 纯浏览器预览：没有 window.rpaNext，新能力会抛出明确错误。
  */
 
 export function isTauriRuntime(): boolean {
@@ -54,11 +54,11 @@ export interface NextApi {
   };
 }
 
-/** 获取 Next 新能力接口；Electron 版或浏览器预览中会抛出明确错误。 */
+/** 获取 Next 新能力接口；非桌面版运行时（例如浏览器预览）会抛出明确错误。 */
 export function getNextApi(): NextApi {
   const api = typeof window !== 'undefined' ? (window as any).rpaNext : undefined;
   if (!api) {
-    throw new Error('该能力需要 DictaScript 桌面版（Tauri 2 + Python 后端）；当前是 Electron 版或浏览器预览');
+    throw new Error('该能力需要桌面版（Tauri 2 + Python 后端）；当前不是桌面版运行环境');
   }
   return api as NextApi;
 }
