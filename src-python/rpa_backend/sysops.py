@@ -186,6 +186,28 @@ def cursor_pos() -> tuple[int, int]:
     return 0, 0
 
 
+def screen_size_logical() -> tuple[int, int] | None:
+    """主屏的逻辑尺寸（点击坐标所在坐标系）。截图/OCR 给的是像素，Retina 差 2 倍。"""
+    if IS_MACOS:
+        try:
+            import Quartz
+            b = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
+            w, h = int(round(b.size.width)), int(round(b.size.height))
+            if w > 0 and h > 0:
+                return w, h
+        except Exception:
+            pass
+    if IS_WINDOWS:
+        try:
+            w = ctypes.windll.user32.GetSystemMetrics(0)
+            h = ctypes.windll.user32.GetSystemMetrics(1)
+            if w > 0 and h > 0:
+                return int(w), int(h)
+        except Exception:
+            pass
+    return None
+
+
 # ---------------- 系统通知 ----------------
 def _ps_exe() -> str:
     sysroot = os.environ.get("SystemRoot", r"C:\Windows")

@@ -628,7 +628,18 @@ def screenshot() -> dict:
                 if len(raw) >= 24 and raw[:8] == b"\x89PNG\r\n\x1a\n":
                     width, height = struct.unpack(">II", raw[16:24])
                 data = base64.b64encode(raw).decode("ascii")
-                return {"success": True, "dataUrl": "data:image/png;base64," + data, "width": width, "height": height}
+                out = {"success": True, "dataUrl": "data:image/png;base64," + data,
+                       "width": width, "height": height}
+                # 逻辑尺寸：OCR/模板匹配返回的是图片像素坐标，点击用的是逻辑坐标，
+                # 前端按 logical/pixel 的比例换算（Retina 屏通常差 2 倍）。
+                try:
+                    from . import sysops as _sysops
+                    logical = _sysops.screen_size_logical()
+                    if logical:
+                        out["logicalWidth"], out["logicalHeight"] = logical
+                except Exception:
+                    pass
+                return out
         except Exception:
             pass
         finally:

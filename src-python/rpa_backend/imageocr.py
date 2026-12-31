@@ -43,6 +43,22 @@ def _bytes_from_data(image_base64: str) -> bytes:
     return base64.b64decode("".join(s.split()))
 
 
+def _image_size(raw: bytes) -> tuple[int, int]:
+    """读出图像的像素宽高（用于把 OCR 的归一化坐标换算成像素）。"""
+    try:
+        from Foundation import NSData
+        from AppKit import NSBitmapImageRep
+        data = NSData.dataWithBytes_length_(raw, len(raw))
+        rep = NSBitmapImageRep.imageRepWithData_(data)
+        if rep is not None:
+            w, h = int(rep.pixelsWide()), int(rep.pixelsHigh())
+            if w > 0 and h > 0:
+                return w, h
+    except Exception:
+        pass
+    return 0, 0
+
+
 def _macos_vision_ocr(raw: bytes, language: str = "chi_sim+eng") -> dict[str, Any]:
     """macOS 原生 Vision OCR（零额外依赖，走系统 /System/Library/Frameworks/Vision.framework）。"""
     import objc
@@ -65,16 +81,38 @@ def _macos_vision_ocr(raw: bytes, language: str = "chi_sim+eng") -> dict[str, An
     handler.performRequests_error_([req], None)
     observations = req.results() or []
     lines: list[str] = []
+    items: list[dict[str, Any]] = []
+    # 读出图像像素尺寸，把 Vision 的归一化坐标换算成像素坐标
+    img_w, img_h = _image_size(raw)
     for obs in observations:
         try:
             cands = obs.topCandidates_(1)
-            if cands:
-                lines.append(str(cands[0].string()))
+            if not cands:
+                continue
+            txt = str(cands[0].string())
+            lines.append(txt)
+            try:
+                bb = obs.boundingBox()
+                nx, ny = float(bb.origin.x), float(bb.origin.y)
+                nw, nh = float(bb.size.width), float(bb.size.height)
+            except Exception:
+                nx = ny = nw = nh = 0.0
+            # Vision 原点在左下角、归一化到 0-1；这里转成左上角原点的像素坐标
+            px = nx * img_w
+            py = (1.0 - (ny + nh)) * img_h
+            pw = nw * img_w
+            ph = nh * img_h
+            items.append({
+                "text": txt,
+                "x": int(round(px + pw / 2.0)), "y": int(round(py + ph / 2.0)),
+                "left": int(round(px)), "top": int(round(py)),
+                "width": int(round(pw)), "height": int(round(ph)),
+            })
         except Exception:
             continue
     text = "\n".join(lines).strip()
     return {"ok": bool(text), "text": text, "confidence": 0, "engine": "macos-vision",
-            "lines": len(lines)}
+            "lines": len(lines), "items": items}
 
 
 def ocr_image(image_base64: str, language: str = "chi_sim+eng") -> dict[str, Any]:
