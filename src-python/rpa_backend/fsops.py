@@ -52,10 +52,74 @@ def read_file(path: str, encoding: str = "utf-8") -> str:
     return raw.decode("utf-8", errors="replace").lstrip("\ufeff")
 
 
+def _commit_overwrite(tmp: str, target: str, original: os.stat_result | None) -> None:
+    if original is None:
+        os.replace(tmp, target)
+    elif os.name == "nt":
+        # 已有文件用 ReplaceFileW 合并原文件的 ACL 和命名流，不忽略合并错误。
+        from ctypes import wintypes
+        replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+        replace.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                            wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        replace.restype = wintypes.BOOL
+        if not replace(target, tmp, None, 0, None, None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    else:
+        os.replace(tmp, target)
+
+
+def _atomic_overwrite(path: str, data: bytes) -> None:
+    import stat
+    import tempfile
+
+    if not path:
+        raise ValueError("文件路径为空")
+    parent = os.path.dirname(path) or "."
+    os.makedirs(parent, exist_ok=True)
+    try:
+        # 使用文件系统解析父目录，不能把链接后的 .. 当作纯字符串消除。
+        target = os.path.realpath(path, strict=True)
+        original = os.stat(target)
+    except FileNotFoundError:
+        if os.path.lexists(path):
+            raise OSError("目标链接失效，已取消写入")
+        target = os.path.join(os.path.realpath(parent, strict=True), os.path.basename(path))
+        original = None
+    if original is not None:
+        if not stat.S_ISREG(original.st_mode):
+            raise OSError("覆盖目标必须是普通文件")
+        if original.st_nlink > 1:
+            raise OSError("目标有多个硬链接，原子替换会断开链接，已取消写入")
+        if not original.st_mode & 0o222 or not os.access(target, os.W_OK):
+            raise PermissionError("文件只读或不可写")
+
+    fd, tmp = tempfile.mkstemp(prefix=".dicta-write-", suffix=".tmp", dir=os.path.dirname(target))
+    try:
+        try:
+            view = memoryview(data)
+            while view:
+                n = os.write(fd, view)
+                if n <= 0:
+                    raise OSError("写入未完成")
+                view = view[n:]
+            if original is not None and os.name != "nt":
+                current = os.fstat(fd)
+                if (current.st_uid, current.st_gid) != (original.st_uid, original.st_gid):
+                    os.fchown(fd, original.st_uid, original.st_gid)
+                os.fchmod(fd, original.st_mode & 0o777)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _commit_overwrite(tmp, target, original)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def write_file(path: str, content: str, encoding: str = "utf-8", mode: str = "overwrite") -> dict:
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
     enc = str(encoding or "utf-8").strip().lower().replace("_", "-")
     if enc == "base64":
         data = base64.b64decode(content or "")
@@ -72,8 +136,14 @@ def write_file(path: str, content: str, encoding: str = "utf-8", mode: str = "ov
             data = text.encode("gb18030")
         else:
             data = text.encode(enc)
-    with open(path, "ab" if mode == "append" else "wb") as f:
-        f.write(data)
+    if mode == "append":
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "ab") as f:
+            f.write(data)
+    else:
+        _atomic_overwrite(path, data)
     return {"success": True, "bytes": len(data)}
 
 
