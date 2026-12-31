@@ -67,15 +67,20 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
   const flushVarUpdates = () => {
     varUpdateTimers.forEach((t) => clearTimeout(t));
     varUpdateTimers.clear();
-    varUpdateValues.forEach((upd, n) => rawUpdateVariable(n, upd));
+    // 只有仍是当前运行时才把残留值写进面板；旧运行的收尾只清理自己的定时器与缓存
+    if (current === engine) {
+      varUpdateValues.forEach((upd, n) => rawUpdateVariable(n, upd));
+    }
     varUpdateValues.clear();
   };
   const updateVariable = (name: string, updates: { type?: any; lastValue: any }) => {
+    if (current !== engine) return;
     varUpdateValues.set(name, { ...varUpdateValues.get(name), ...updates });
     const oldTimer = varUpdateTimers.get(name);
     if (oldTimer) clearTimeout(oldTimer);
     varUpdateTimers.set(name, setTimeout(() => {
       varUpdateTimers.delete(name);
+      if (current !== engine) { varUpdateValues.delete(name); return; }
       const upd = varUpdateValues.get(name);
       if (upd) { rawUpdateVariable(name, upd); varUpdateValues.delete(name); }
     }, 300));
@@ -109,6 +114,7 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
       onlyNodeId: opts.onlyNodeId,
       disabledNodeIds: disabledSet,
       onNodeStart: (nodeId) => {
+        if (current !== engine) return;
         nodeStarts.set(nodeId, Date.now());
         useUIStore.getState().setCurrentRunningNodeId(nodeId);
         addLog({ level: 'info', message: `▶️ 执行: ${labelOf(nodeId)}`, nodeId });
@@ -142,6 +148,7 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
         });
       },
       onNodeError: (nodeId, error) => {
+        if (current !== engine) return;
         const node = freshNodes.find(n => n.id === nodeId);
         // 引擎向上抛出时会沿着调用栈对每个祖先节点回调 onNodeError（同一个根因会重复 5~6 次）；
         // 800ms 内相同错误文案只写一条日志，避免刷屏/掩盖真正出错的那个节点。
@@ -164,6 +171,7 @@ export async function runFlow(opts: { startNodeId?: string; onlyNodeId?: string 
         });
       },
       onLog: (level, message, nodeId) => {
+        if (current !== engine) return;
         addLog({ level, message, nodeId });
       },
       onVariableChange: (name, value) => {
