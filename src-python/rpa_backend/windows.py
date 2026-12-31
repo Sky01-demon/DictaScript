@@ -371,30 +371,89 @@ def move_resize(hwnd: int, x: int, y: int, width: int, height: int) -> dict:
 
 
 if not IS_WINDOWS:
+    def _mac_frontmost_pid() -> int:
+        if not IS_MACOS:
+            return 0
+        try:
+            from AppKit import NSWorkspace  # type: ignore
+            app = NSWorkspace.sharedWorkspace().frontmostApplication()
+            if app is not None:
+                return int(app.processIdentifier())
+        except Exception:
+            pass
+        return 0
+
     def _mac_list_windows(include_invisible: bool = False, include_untitled: bool = False, only_top_level: bool = True) -> list[dict]:
         if not IS_MACOS:
             return []
-        script = (
-            'tell application "System Events"\n'
-            '  set out to ""\n'
-            '  repeat with p in (every application process whose background only is false)\n'
-            '    set pname to name of p\n'
-            '    set pid to unix id of p\n'
-            '    set isFront to frontmost of p\n'
-            '    try\n'
-            '      repeat with w in windows of p\n'
-            '        set wtitle to name of w\n'
-            '        set pos to position of w\n'
-            '        set sz to size of w\n'
-            '        set out to out & pid & "\\t" & pname & "\\t" & wtitle & "\\t" & (item 1 of pos) & "\\t" & (item 2 of pos) & "\\t" & (item 1 of sz) & "\\t" & (item 2 of sz) & "\\t" & isFront & "\\n"\n'
-            '      end repeat\n'
-            '    end try\n'
-            '  end repeat\n'
-            '  return out\n'
-            'end tell'
-        )
+        try:
+            import Quartz  # type: ignore
+            opts = Quartz.kCGWindowListExcludeDesktopElements
+            if not include_invisible:
+                opts |= Quartz.kCGWindowListOptionOnScreenOnly
+            raw = Quartz.CGWindowListCopyWindowInfo(opts, Quartz.kCGNullWindowID) or []
+            front_pid = _mac_frontmost_pid()
+            items: list[dict] = []
+            seen_per_pid: dict[int, int] = {}
+            for w in raw:
+                layer = int(w.get("kCGWindowLayer", 0) or 0)
+                if only_top_level and layer != 0:
+                    continue
+                pid = int(w.get("kCGWindowOwnerPID", 0) or 0)
+                if pid <= 0:
+                    continue
+                pname = str(w.get("kCGWindowOwnerName", "") or "")
+                wtitle = str(w.get("kCGWindowName", "") or "")
+                b = w.get("kCGWindowBounds") or {}
+                x = int(round(float(b.get("X", 0) or 0)))
+                y = int(round(float(b.get("Y", 0) or 0)))
+                width = int(round(float(b.get("Width", 0) or 0)))
+                height = int(round(float(b.get("Height", 0) or 0)))
+                if not include_invisible and (width <= 1 or height <= 1):
+                    continue
+                if not include_untitled and not wtitle.strip():
+                    continue
+                idx = seen_per_pid.get(pid, 0) + 1
+                seen_per_pid[pid] = idx
+                hwnd = pid * 1000 + idx
+                items.append({
+                    "hwnd": hwnd,
+                    "title": wtitle or pname,
+                    "className": pname,
+                    "pid": pid,
+                    "processName": pname,
+                    "bounds": {"x": x, "y": y, "width": width, "height": height},
+                    "visible": width > 0 and height > 0,
+                    "minimized": False,
+                    "maximized": False,
+                    "active": (pid == front_pid and idx == 1),
+                })
+            return items
+        except Exception:
+            pass
+
+        # 回退到 System Events AppleScript
+        script = "\n".join([
+            'tell application "System Events"',
+            '  set out to ""',
+            '  repeat with p in (every application process whose background only is false)',
+            '    set pname to name of p',
+            '    set pid to unix id of p',
+            '    set isFront to frontmost of p',
+            '    try',
+            '      repeat with w in windows of p',
+            '        set wtitle to name of w',
+            '        set pos to position of w',
+            '        set sz to size of w',
+            '        set out to out & pid & "\\t" & pname & "\\t" & wtitle & "\\t" & (item 1 of pos) & "\\t" & (item 2 of pos) & "\\t" & (item 1 of sz) & "\\t" & (item 2 of sz) & "\\t" & isFront & "\\n"',
+            '      end repeat',
+            '    end try',
+            '  end repeat',
+            '  return out',
+            'end tell',
+        ])
         rc, out, _ = run_osascript(script, timeout=8)
-        items: list[dict] = []
+        items = []
         if rc != 0 or not out:
             return items
         for idx, line in enumerate(out.splitlines(), start=1):
@@ -451,24 +510,27 @@ if not IS_WINDOWS:
             if w.get("active"):
                 return w
         if IS_MACOS:
-            rc, out, _ = run_osascript('tell application "System Events" to get {unix id, name} of first application process whose frontmost is true', timeout=5)
-            if rc == 0 and out:
-                parts = [p.strip() for p in out.split(",", 1)]
-                pid = int(parts[0]) if parts and parts[0].isdigit() else 0
-                pname = parts[1] if len(parts) > 1 else ""
-                return {
-                    "hwnd": pid * 1000,
-                    "title": pname,
-                    "className": pname,
-                    "pid": pid,
-                    "processName": pname,
-                    "bounds": {"x": 0, "y": 0, "width": 0, "height": 0},
-                    "visible": True,
-                    "minimized": False,
-                    "maximized": False,
-                    "active": True,
-                }
-        return None
+            try:
+                from AppKit import NSWorkspace  # type: ignore
+                app = NSWorkspace.sharedWorkspace().frontmostApplication()
+                if app is not None:
+                    pid = int(app.processIdentifier())
+                    pname = str(app.localizedName() or "")
+                    return {
+                        "hwnd": pid * 1000 + 1,
+                        "title": pname,
+                        "className": pname,
+                        "pid": pid,
+                        "processName": pname,
+                        "bounds": {"x": 0, "y": 0, "width": 0, "height": 0},
+                        "visible": True,
+                        "minimized": False,
+                        "maximized": False,
+                        "active": True,
+                    }
+            except Exception:
+                pass
+        return wins[0] if wins else None
 
     def get_window_info(hwnd: int) -> dict:  # type: ignore[misc]
         for w in list_windows(include_untitled=True):
@@ -480,22 +542,53 @@ if not IS_WINDOWS:
         if not IS_MACOS:
             raise WindowError("unsupported_platform", unsupported_platform_message("窗口激活"))
         pid = int(hwnd) // 1000 if int(hwnd) >= 1000 else int(hwnd)
+        try:
+            from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps  # type: ignore
+            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            if app is not None and app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps):
+                return {"hwnd": int(hwnd), "activated": True}
+        except Exception:
+            pass
         rc, _, err = run_osascript(f'tell application "System Events" to set frontmost of (first application process whose unix id is {pid}) to true', timeout=5)
         if rc != 0:
             raise WindowError("activate_failed", err or f"无法激活窗口 {hwnd}")
         return {"hwnd": int(hwnd), "activated": True}
 
     def minimize(hwnd: int) -> dict:  # type: ignore[misc]
-        raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 最小化窗口"))
+        if not IS_MACOS:
+            raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 最小化窗口"))
+        from . import macos_ax
+        try:
+            return macos_ax.ax_minimize_window(int(hwnd))
+        except macos_ax.MacAXError as exc:
+            raise WindowError(exc.code, exc.message)
 
     def maximize(hwnd: int) -> dict:  # type: ignore[misc]
-        raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 最大化窗口"))
+        if not IS_MACOS:
+            raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 最大化窗口"))
+        from . import macos_ax
+        try:
+            return macos_ax.ax_maximize_window(int(hwnd))
+        except macos_ax.MacAXError as exc:
+            raise WindowError(exc.code, exc.message)
 
     def restore(hwnd: int) -> dict:  # type: ignore[misc]
         return activate(hwnd)
 
     def close_window(hwnd: int, wait_ms: int = 500) -> dict:  # type: ignore[misc]
-        raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 关闭窗口"))
+        if not IS_MACOS:
+            raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 关闭窗口"))
+        from . import macos_ax
+        try:
+            return macos_ax.ax_close_window(int(hwnd))
+        except macos_ax.MacAXError as exc:
+            raise WindowError(exc.code, exc.message)
 
     def move_resize(hwnd: int, x: int, y: int, width: int, height: int) -> dict:  # type: ignore[misc]
-        raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 移动/缩放窗口"))
+        if not IS_MACOS:
+            raise WindowError("unsupported_platform", unsupported_platform_message("按 HWND 移动/缩放窗口"))
+        from . import macos_ax
+        try:
+            return macos_ax.ax_move_resize_window(int(hwnd), int(x), int(y), int(width), int(height))
+        except macos_ax.MacAXError as exc:
+            raise WindowError(exc.code, exc.message)

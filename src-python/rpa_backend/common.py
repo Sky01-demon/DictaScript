@@ -187,6 +187,10 @@ def _vk_input(vk: int, up: bool = False) -> INPUT:
 
 
 def press_vk(vk: int, hold_ms: int = 15) -> None:
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_press_vk(vk, hold_ms=hold_ms)
+        return
     # Down and up are separate strict sends. If the down was accepted but a
     # later failure occurs, always attempt the matching up so a key is not
     # left held (which could keep typing/repeating until the user intervenes).
@@ -205,6 +209,10 @@ def press_vk(vk: int, hold_ms: int = 15) -> None:
 
 def hotkey(vks: list[int]) -> None:
     """按顺序组合按键，例如 [VK_CONTROL, ord('A')]。"""
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_hotkey(vks)
+        return
     downs = [_vk_input(v) for v in vks]
     ups = [_vk_input(v, up=True) for v in reversed(vks)]
     try:
@@ -224,6 +232,10 @@ def hotkey(vks: list[int]) -> None:
 
 def type_text(text: str, interval_ms: int = 0) -> None:
     """用 Unicode 注入逐字输入（中文/emoji 都可靠，不依赖剪贴板与输入法）。"""
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_type_text(text, interval_ms=interval_ms)
+        return
     units = text.encode("utf-16-le")
     pairs: list[tuple[INPUT, INPUT]] = []
     for i in range(0, len(units), 2):
@@ -258,6 +270,10 @@ def type_text(text: str, interval_ms: int = 0) -> None:
 
 
 def mouse_move(x: int, y: int, *, strict: bool = False) -> None:
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_mouse_move(x, y)
+        return
     if not IS_WINDOWS:
         if strict:
             raise InputRejected(unsupported_platform_message("Win32 鼠标移动注入"))
@@ -284,18 +300,30 @@ def mouse_button_pressed(button: str) -> bool:
 
 def mouse_down(button: str = "left") -> None:
     """Send only the button-down half of a click (for drag/hold gestures)."""
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_mouse_down(button)
+        return
     flag = _MOUSE_DOWN_FLAGS.get(str(button or "left").lower(), MOUSEEVENTF_LEFTDOWN)
     _send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flag, 0, 0)))])
 
 
 def mouse_up(button: str = "left") -> None:
     """Send only the button-up half (safe to call in a drag finally guard)."""
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_mouse_up(button)
+        return
     flag = _MOUSE_UP_FLAGS.get(str(button or "left").lower(), MOUSEEVENTF_LEFTUP)
     _send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flag, 0, 0)))])
 
 
 def mouse_click(x: int, y: int, button: str = "left", click_count: int = 1, interval_ms: int = 60) -> None:
     """在屏幕物理坐标点击（先移动光标，再按次数按下/抬起）。"""
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_mouse_click(x, y, button=button, click_count=click_count, interval_ms=interval_ms)
+        return
     button = (button or "left").lower()
     down_flag, up_flag = {
         "left": (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
@@ -321,6 +349,10 @@ def mouse_click(x: int, y: int, button: str = "left", click_count: int = 1, inte
 
 
 def mouse_wheel(delta: int, horizontal: bool = False) -> None:
+    if IS_MACOS:
+        from . import macos_ax
+        macos_ax.cg_mouse_wheel(delta, horizontal=horizontal)
+        return
     flag = MOUSEEVENTF_HWHEEL if horizontal else MOUSEEVENTF_WHEEL
     _send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, ctypes.c_uint32(delta).value, flag, 0, 0)))])
 
