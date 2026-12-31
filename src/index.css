@@ -1130,6 +1130,28 @@ body,
   padding: 20px 32px 120px;
 }
 
+/* 清单多选提示：吸顶显示，滚动到列表下方也能看到选中数量 */
+.fl-selection-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 10px;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-2);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .fl-start {
   display: flex;
   align-items: center;

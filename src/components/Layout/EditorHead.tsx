@@ -27,7 +27,12 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
   const selectedNodeId = useWorkflowStore(s => s.selectedNodeId);
   const selected = nodes.find(n => n.id === selectedNodeId);
   const selectedDisabled = (selected?.data as any)?.disabled === true;
-  const canRemove = nodes.some(n => n.selected && n.id !== 'start') || (!!selected && selected.id !== 'start');
+  const selectedIds = new Set(nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
+  if (selected && selected.id !== 'start') selectedIds.add(selected.id);
+  const selectedCount = selectedIds.size;
+  const canRemove = selectedCount > 0;
+  // 清单里的复制 / 副本仍按单个步骤处理；多选时只开放批量删除，避免误以为会整批复制。
+  const listNeedsSingle = editMode === 'list' && (selectedCount !== 1 || !selected);
 
   const tree = useMemo(() => buildFlowTree(nodes, edges), [nodes, edges]);
   const blocks = useMemo(() => eachBlock(tree), [tree]);
@@ -43,11 +48,14 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
   const allCollapsed = containerIds.length > 0 && containerIds.every(id => collapsedSteps.includes(id));
 
   const editMenu: MenuProps['items'] = [
-    { key: 'copy', icon: <CopyOutlined />, label: '复制', extra: <span className="rpa-kbd">Ctrl+C</span> },
+    {
+      key: 'copy', icon: <CopyOutlined />, label: '复制', extra: <span className="rpa-kbd">Ctrl+C</span>,
+      disabled: listNeedsSingle,
+    },
     { key: 'paste', icon: <SnippetsOutlined />, label: '粘贴', extra: <span className="rpa-kbd">Ctrl+V</span> },
     {
       key: 'duplicate', icon: <CopyOutlined />, label: editMode === 'list' ? '创建副本（插在后面）' : '创建副本',
-      extra: <span className="rpa-kbd">Ctrl+D</span>,
+      extra: <span className="rpa-kbd">Ctrl+D</span>, disabled: listNeedsSingle,
     },
     { type: 'divider' },
     { key: 'rename', icon: <EditOutlined />, label: '重命名', extra: <span className="rpa-kbd">F2</span>, disabled: !selected },
@@ -56,7 +64,11 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
       label: selectedDisabled ? '启用' : '禁用（运行时跳过）',
       disabled: !selected || selectedNodeId === 'start',
     },
-    { key: 'remove', icon: <DeleteOutlined />, label: '删除', danger: true, extra: <span className="rpa-kbd">Del</span>, disabled: !canRemove },
+    {
+      key: 'remove', icon: <DeleteOutlined />,
+      label: selectedCount > 1 ? `删除选中的 ${selectedCount} 个${editMode === 'list' ? '步骤' : '节点'}` : '删除',
+      danger: true, extra: <span className="rpa-kbd">Del</span>, disabled: !canRemove,
+    },
   ];
 
   return (
@@ -82,6 +94,7 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
 
       <span className="editor-head__stat">
         {editMode === 'canvas' ? `${nodes.length} 个节点` : `${stepCount} 个步骤`}
+        {selectedCount > 1 ? ` · 已选中 ${selectedCount} 个` : ''}
       </span>
 
       <div className="flex-1" />

@@ -285,6 +285,211 @@ try {
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
+
+  await test('清单 Ctrl+单击多选、普通单击回到单选，Delete 批量删除并一次撤销恢复', async () => {
+    const { page, errors } = await openApp();
+    try {
+      await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const ui = await import('/src/store/ui-store.ts');
+        const n = (id, label, y) => ({
+          id, type: 'base', position: { x: 300, y },
+          data: { label, activityType: 'system.log', config: { message: label } },
+        });
+        const start = {
+          id: 'start', type: 'startEnd', position: { x: 300, y: 0 },
+          data: { label: '开始', activityType: 'start', config: {} },
+        };
+        const st = wf.useWorkflowStore.getState();
+        st.setNodes([start, n('a', '步骤 A', 120), n('b', '步骤 B', 240), n('c', '步骤 C', 360), n('d', '步骤 D', 480)]);
+        st.setEdges([
+          { id: 'e1', source: 'start', target: 'a' },
+          { id: 'e2', source: 'a', target: 'b' },
+          { id: 'e3', source: 'b', target: 'c' },
+          { id: 'e4', source: 'c', target: 'd' },
+        ]);
+        wf.useWorkflowStore.setState({ selectedNodeId: null, history: [], historyIndex: -1, redoStack: [] });
+        ui.useUIStore.getState().setEditMode('list');
+      });
+      await page.waitForSelector('.fl-scroll');
+      await page.waitForTimeout(300);
+
+      const step = (id) => page.locator(`[data-step="${id}"] .fl-step`);
+      const read = () => page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return {
+          ids: s.nodes.map((n) => n.id),
+          flags: s.nodes.filter((n) => n.selected).map((n) => n.id).sort(),
+          primary: s.selectedNodeId,
+          edges: s.edges.map((e) => `${e.source}->${e.target}@${e.sourceHandle || 'default'}`).sort(),
+          domSelected: [...document.querySelectorAll('.fl-step.is-selected')]
+            .map((el) => el.closest('[data-step]')?.getAttribute('data-step')).sort(),
+          banner: (document.querySelector('.fl-selection-bar')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        };
+      });
+
+      // 无选中状态下，Ctrl+单击第一项：只选中它，并同步主选中。
+      await step('a').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(120);
+      let s = await read();
+      assert.deepEqual(s.flags, ['a']);
+      assert.equal(s.primary, 'a');
+      assert.deepEqual(s.domSelected, ['a']);
+      assert.equal(s.banner, '', '只有一步选中时不应显示多选提示');
+
+      // Ctrl+单击第二项：多选，主选中清空，页面显示多选提示。
+      await step('c').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.deepEqual(s.flags, ['a', 'c']);
+      assert.equal(s.primary, null);
+      assert.deepEqual(s.domSelected, ['a', 'c']);
+      assert.ok(s.banner.includes('已选中 2 个步骤'), `多选提示缺失：${s.banner}`);
+      const listShot = path.join(process.env.TEMP || '.', 'check-editor-list-multi.png');
+      await page.screenshot({ path: listShot });
+      console.log(`    screenshot=${listShot}`);
+
+      // 再 Ctrl+单击已选中的 C：取消它，只剩 A 并恢复主选中。
+      await step('c').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.deepEqual(s.flags, ['a']);
+      assert.equal(s.primary, 'a');
+      assert.deepEqual(s.domSelected, ['a']);
+      assert.equal(s.banner, '');
+
+      // 普通单击 B：回到单选，多选全部收起。
+      await step('b').click();
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.deepEqual(s.flags, ['b']);
+      assert.equal(s.primary, 'b');
+      assert.deepEqual(s.domSelected, ['b']);
+
+      // 单选 B 后 Ctrl+单击 A：变成 A+B 多选；再 Ctrl+单击 B 取消 B，只剩 A。
+      await step('a').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.deepEqual(s.flags, ['a', 'b']);
+      assert.equal(s.primary, null);
+      assert.deepEqual(s.domSelected, ['a', 'b']);
+      await step('b').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.deepEqual(s.flags, ['a']);
+      assert.equal(s.primary, 'a');
+
+      // 重新多选 A+C 后按 Delete：批量删除 A、C，剩余的 start→B→D 自动接好。
+      await step('c').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.deepEqual(s.flags, ['a', 'c']);
+      assert.equal(s.primary, null);
+      assert.ok(s.banner.includes('已选中 2 个步骤'));
+
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(250);
+      s = await read();
+      assert.deepEqual(s.ids, ['start', 'b', 'd']);
+      assert.deepEqual(s.edges, ['b->d@default', 'start->b@default']);
+      assert.deepEqual(s.flags, []);
+      assert.equal(s.primary, null);
+      assert.deepEqual(s.domSelected, []);
+      assert.equal(s.banner, '');
+
+      // 一次 Ctrl+Z 应把整批删除恢复，并恢复删除前的多选状态。
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(300);
+      s = await read();
+      assert.deepEqual(s.ids, ['start', 'a', 'b', 'c', 'd']);
+      assert.deepEqual(s.edges, ['a->b@default', 'b->c@default', 'c->d@default', 'start->a@default']);
+      assert.deepEqual(s.flags, ['a', 'c']);
+      assert.equal(s.primary, null);
+      assert.deepEqual(s.domSelected, ['a', 'c']);
+      assert.ok(s.banner.includes('已选中 2 个步骤'));
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  await test('清单批量删除包含块时先确认，确认后连同块内步骤一起删并可撤销', async () => {
+    const { page, errors } = await openApp();
+    try {
+      await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const ui = await import('/src/store/ui-store.ts');
+        const n = (id, label, activityType = 'system.log', config = { message: label }) => ({
+          id, type: 'base', position: { x: 300, y: 100 },
+          data: { label, activityType, config },
+        });
+        const start = {
+          id: 'start', type: 'startEnd', position: { x: 300, y: 0 },
+          data: { label: '开始', activityType: 'start', config: {} },
+        };
+        const st = wf.useWorkflowStore.getState();
+        st.setNodes([
+          start,
+          n('cond', '条件判断', 'flow.condition', {}),
+          n('t', '满足分支', 'system.log'),
+          n('f', '不满足分支', 'system.log'),
+          n('b', '后续步骤', 'system.log'),
+        ]);
+        st.setEdges([
+          { id: 'e1', source: 'start', target: 'cond' },
+          { id: 'e2', source: 'cond', target: 't', sourceHandle: 'true' },
+          { id: 'e3', source: 'cond', target: 'f', sourceHandle: 'false' },
+          { id: 'e4', source: 'cond', target: 'b', sourceHandle: 'done' },
+        ]);
+        wf.useWorkflowStore.setState({ selectedNodeId: null, history: [], historyIndex: -1, redoStack: [] });
+        ui.useUIStore.getState().setEditMode('list');
+      });
+      await page.waitForSelector('.fl-scroll');
+      await page.waitForTimeout(300);
+
+      await page.locator('[data-step="cond"] > .fl-step').click({ modifiers: ['Control'] });
+      await page.locator('[data-step="b"] > .fl-step').click({ modifiers: ['Control'] });
+      await page.waitForTimeout(150);
+      const before = await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return {
+          flags: s.nodes.filter((n) => n.selected).map((n) => n.id).sort(),
+          banner: (document.querySelector('.fl-selection-bar')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        };
+      });
+      assert.deepEqual(before.flags, ['b', 'cond']);
+      assert.ok(before.banner.includes('已选中 2 个步骤'), `多选提示缺失：${before.banner}`);
+
+      await page.keyboard.press('Delete');
+      await page.waitForSelector('.ant-modal-confirm');
+      const confirmText = (await page.locator('.ant-modal-confirm').textContent()) || '';
+      assert.ok(confirmText.includes('删除选中的步骤？'), `未出现批量删除确认：${confirmText}`);
+      assert.ok(confirmText.includes('共 4 个步骤'), `确认信息未说明块内子步骤数量：${confirmText}`);
+      await page.locator('.ant-modal-confirm-btns .ant-btn-dangerous').click();
+      await page.waitForTimeout(350);
+
+      const after = await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return { ids: s.nodes.map((n) => n.id), edges: s.edges.length, primary: s.selectedNodeId };
+      });
+      assert.deepEqual(after, { ids: ['start'], edges: 0, primary: null });
+
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(300);
+      const undone = await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return {
+          ids: s.nodes.map((n) => n.id),
+          edges: s.edges.length,
+          flags: s.nodes.filter((n) => n.selected).map((n) => n.id).sort(),
+        };
+      });
+      assert.deepEqual(undone, { ids: ['start', 'cond', 't', 'f', 'b'], edges: 4, flags: ['b', 'cond'] });
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
 } finally {
   try { await browser?.close(); } catch { /* ignore */ }
   await server.close();
