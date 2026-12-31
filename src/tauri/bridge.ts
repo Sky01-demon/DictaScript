@@ -500,9 +500,9 @@ export function installTauriBridge(): void {
         };
       },
       log: (line: string) => native('robot_log', { opts: { line: String(line ?? '') } }).catch(() => {}),
-      finished: async (ok: boolean, message?: string) => {
+      finished: async (ok: boolean, message?: string, cancelled?: boolean) => {
         try {
-          await native('robot_finished', { opts: { success: !!ok, message: String(message ?? '') } });
+          await native('robot_finished', { opts: { success: !!ok, message: String(message ?? ''), cancelled: !!cancelled } });
         } catch { /* 运行器收尾失败不影响窗口状态 */ }
       },
     },
