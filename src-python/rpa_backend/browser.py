@@ -234,16 +234,18 @@ class BrowserManager:
             return ("exe", sysb["chrome"])
         return ("default", "")
 
-    def _ensure_browser(self, kind: str, headless: bool, timeout: int = 30) -> None:
+    def _ensure_browser(self, kind: str, headless: bool, timeout: int = 30, user_data_dir: str = "") -> None:
         _patch_playwright_driver()
         from playwright.sync_api import sync_playwright
 
         if self._pw is None:
             self._pw = sync_playwright().start()
         kind_norm = (kind or "internal").lower()
-        persistent = kind_norm in _EXTERNAL_KINDS
+        custom_profile = str(user_data_dir or "").strip().strip('"')
+        custom_profile = os.path.abspath(os.path.expanduser(custom_profile)) if custom_profile else ""
+        persistent = kind_norm in _EXTERNAL_KINDS or bool(custom_profile)
         mode, target = self._resolve_browser(kind)
-        profile_dir = _picker_profile_dir(kind_norm) if persistent else ""
+        profile_dir = custom_profile or (_picker_profile_dir(kind_norm) if persistent else "")
         key = ("persistent" if persistent else "temp", mode, target, bool(headless), profile_dir)
         # 已启动且上下文仍可用 → 复用（含用户自己开的标签页与登录态）
         if self._ctx is not None and self._browser_key == key:
@@ -464,8 +466,8 @@ class BrowserManager:
         return scope.locator(self._pw_selector(selector, selector_type)).nth(self._nth(index) - 1)
 
     # ---------- 打开 / 导航 / 页面管理 ----------
-    def _open_page(self, url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
-        self._ensure_browser(kind, headless, timeout)
+    def _open_page(self, url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True, user_data_dir: str = "") -> dict:
+        self._ensure_browser(kind, headless, timeout, user_data_dir=user_data_dir)
         target_url = str(url or "").strip() or "about:blank"
         page = None
         if not new_tab:
@@ -1079,8 +1081,8 @@ manager = BrowserManager()
 # ---------------------------------------------------------------------------
 # 模块级命令入口（全部投递到工作线程；poll_events 除外）
 # ---------------------------------------------------------------------------
-def open_page(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
-    return _submit(lambda: manager._open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab))
+def open_page(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True, user_data_dir: str = "") -> dict:
+    return _submit(lambda: manager._open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab, user_data_dir=user_data_dir))
 
 
 def navigate(page_id: str, url: str, wait_until: str = "load") -> dict:

@@ -936,9 +936,9 @@ def desktop_window(action: str = "maximize", title: str = "") -> dict:
 
 # ==================== browser（Playwright；对应桌面桥接的 browser:* 命令） ====================
 @app.command("browser.open")
-def browser_open(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
+def browser_open(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True, user_data_dir: str = "") -> dict:
     try:
-        return browser_mod.open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab)
+        return browser_mod.open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab, user_data_dir=user_data_dir)
     except Exception as exc:
         raise _err(exc)
 

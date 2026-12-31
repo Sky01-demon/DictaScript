@@ -128,6 +128,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
           headless: ctx.config.headless === true,
           timeout: Number(ctx.config.timeout) || 30,
           newTab: ctx.config.newTab !== false,
+          userDataDir: ctx.config.userDataDir || '',
         });
         // 打开的页面就是本次流程当前的网页对象：后续没绑定页面的组件自动跟着它
         ctx.setPageObject?.({ pageId, title, url });
