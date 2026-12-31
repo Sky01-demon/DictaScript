@@ -20,7 +20,7 @@ The desktop UI is currently in Chinese; UI labels below are quoted in Chinese wi
 
 ### Download and install
 
-- Installers are published in [Releases](https://github.com/Sky01-demon/DictaScript/releases). The latest release is `v0.9.1`; download `DictaScript-Setup-0.9.1.exe`.
+- Installers are published in [Releases](https://github.com/Sky01-demon/DictaScript/releases). The latest release is `v0.9.2`; download `DictaScript-Setup-0.9.2.exe`.
 - Requirements: Windows 10/11 x64. The installer includes the DictaScript platform, the bundled voice assistant, speech models, and license materials. External-browser element picking in the Tauri edition does not require a browser extension; `browser-extension/` remains in the source tree.
 - The installer is not currently Authenticode-signed, so Windows may show an unknown publisher warning. Checksums are published with the corresponding Release.
 

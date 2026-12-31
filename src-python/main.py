@@ -45,7 +45,7 @@ from rpa_backend.uia import UiaError  # noqa: E402
 from rpa_backend.windows import WindowError  # noqa: E402
 
 STARTED_AT = time.time()
-APP_VERSION = os.environ.get("RPA_BACKEND_VERSION", "0.9.1")
+APP_VERSION = os.environ.get("RPA_BACKEND_VERSION", "0.9.2")
 # Nuitka standalone 不会设置 sys.frozen（那是 PyInstaller 的约定），而是给编译模块注入 __compiled__。
 # 两种都认，界面/日志才能如实显示「Nuitka 加固运行时」还是「venv 脚本」。
 IS_COMPILED = bool(getattr(sys, "frozen", False)) or "__compiled__" in globals()
