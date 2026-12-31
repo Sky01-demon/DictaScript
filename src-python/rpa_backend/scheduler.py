@@ -19,11 +19,12 @@ import shutil
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 RUN_LOG_MAX = 50
 HARD_TIMEOUT_SEC = 2 * 60 * 60
 DEFAULT_RETRY_INTERVAL_SECONDS = 30
+RUNTIME_MODE_ENV = "DICTASCRIPT_RUNTIME_MODE"
 
 
 class SchedulerError(Exception):
@@ -35,6 +36,17 @@ class SchedulerError(Exception):
 
 
 # ==================== 纯函数（可单测） ====================
+def scheduler_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
+    """当前运行模式是否允许启动调度线程。
+
+    机器人运行器没有 SchedulerRunner 接收 run 事件，后台调度器只会认领任务而无人执行，
+    因此必须保持关闭。未设置环境变量时按编辑器模式处理，保持既有调用方行为不变。
+    """
+    source = os.environ if env is None else env
+    mode = str(source.get(RUNTIME_MODE_ENV, "editor") or "editor").strip().lower()
+    return mode != "robot"
+
+
 def iso_now(ts: Optional[float] = None) -> str:
     dt = datetime.fromtimestamp(ts if ts is not None else time.time(), tz=timezone.utc)
     return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -223,6 +235,8 @@ class Scheduler:
 
     # ---------- 生命周期 ----------
     def start(self) -> None:
+        if not scheduler_enabled():
+            return
         with self.lock:
             old = self._thread
             if old is not None and old.is_alive() and not self._stop_flag:
