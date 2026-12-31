@@ -179,7 +179,7 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
       return;
     }
     if (!electronAPI?.pickReady) {
-      message.warning(electronAPI?.startExtensionPick ? '当前版本请重新打包桌面版' : '需要在 Electron 桌面版中使用');
+      message.warning(electronAPI?.startExtensionPick ? '当前版本请重新打包桌面版' : '需要在桌面版中使用');
       return;
     }
     const current = pages.find(p => p.id === pageId);
@@ -251,7 +251,7 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
 
   const handlePick = async () => {
     if (!electronOk) {
-      message.warning('元素拾取需要 Electron 桌面版：请运行 npm run electron:dev');
+      message.warning('元素拾取需要桌面版：请从 DictaScript 桌面版打开');
       return;
     }
     if (!pageId) {
@@ -376,10 +376,10 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
       width={620}
       styles={{ body: { maxHeight: '65vh', overflowY: 'auto' } }}
     >
-      {/* 非 Electron 环境提示 */}
+      {/* 非桌面版环境提示 */}
       {!electronOk && (
         <div className="mb-3 p-2 text-xs" style={{ background: 'color-mix(in srgb, var(--warn) 12%, var(--bg-panel))', border: '1px solid color-mix(in srgb, var(--warn) 55%, transparent)', borderRadius: 6, color: 'var(--warn-text)' }}>
-          元素拾取需要在 <b>Electron 桌面版</b>中运行：关闭当前浏览器模式，执行 <code>npm run electron:dev</code> 启动桌面版后再拾取。下方元素库仍可查看。
+          元素拾取需要在 <b>桌面版</b>中运行：关闭当前浏览器模式，从 DictaScript 桌面版打开后再拾取。下方元素库仍可查看。
         </div>
       )}
 
@@ -395,9 +395,9 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
             value={pageId ?? undefined}
             onChange={(v: any) => setPageId(v ?? null)}
             disabled={picking || !electronOk}
-            placeholder={electronOk ? '选择页面' : '需要 Electron 桌面版'}
+            placeholder={electronOk ? '选择页面' : '需要桌面版'}
             options={pages.map(p => ({ label: `${p.title || p.url}（${p.kind === 'edge' ? 'Edge' : p.kind === 'chrome' ? 'Chrome' : '内置'}）`, value: p.id }))}
-            notFoundContent={<span style={{ color: 'var(--text-4)' }}>{electronOk ? '暂无打开的页面，可在下方输入网址打开' : '需要 Electron 桌面版'}</span>}
+            notFoundContent={<span style={{ color: 'var(--text-4)' }}>{electronOk ? '暂无打开的页面，可在下方输入网址打开' : '需要桌面版'}</span>}
           />
           <Button size="small" type="primary" icon={<AimOutlined />} loading={picking} disabled={!electronOk} onClick={handlePick}>
             {picking ? '拾取中...' : '桌内拾取'}

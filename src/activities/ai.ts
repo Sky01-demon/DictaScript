@@ -2,7 +2,7 @@ import { ActivityDefinition } from '../types';
 
 /**
  * AI 组件（OpenAI 兼容接口，由 Python 后端代理调用；Key 只保存在本机或环境变量里）。
- * 仅在 DictaScript 中可用（Electron 版组件库隐藏 AI 分组）。
+ * 仅在 DictaScript 桌面版中可用（纯浏览器预览的组件库会隐藏 AI 分组）。
  */
 export const aiActivities: ActivityDefinition[] = [
   {

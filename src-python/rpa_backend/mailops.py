@@ -1,6 +1,6 @@
 """邮件自动化：SMTP 发送 / IMAP 收取 / 附件下载（纯 Python 标准库）。
 
-与 Electron 版 electron/mail-manager.ts 同语义、同返回字段：
+与既有桌面组件同语义、同返回字段：
 - send → { messageId, accepted, rejected }
 - receive → { messages: [{uid, subject, from, to, date, seen, attachments:[{name,size}]}], count }
 - attachments → { files, count }

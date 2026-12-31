@@ -64,7 +64,7 @@ async function main() {
     await build({
       entryPoints: [entry], bundle: true, platform: 'node', format: 'cjs', outfile,
       external: ['node-cron', 'playwright', 'playwright-core'],
-      alias: { electron: path.join(repo, 'scripts', 'electron-stub.cjs') }, logLevel: 'silent',
+      logLevel: 'silent',
     });
     const require = createRequire(import.meta.url);
     const { runWorkflow, getDesktopDrag, validateDragWorkflow } = require(outfile);

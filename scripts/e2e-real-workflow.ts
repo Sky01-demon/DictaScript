@@ -6,7 +6,7 @@
  *     → flow.condition(readback check) → system.log → end
  *
  * The HTTP calls hit the live GitHub API. File read/write uses the real Node fs via the
- * same `window.electronAPI` shape the desktop preload provides (as in e2e-flows.ts).
+ * same `window.electronAPI` shape the desktop bridge provides (as in e2e-flows.ts).
  * Evidence: <FREE_RPA_EVIDENCE_DIR or OS temp>/real-workflow-<timestamp>\{evidence.json,github-heat-report.md}
  */
 import * as fsp from 'node:fs/promises';
