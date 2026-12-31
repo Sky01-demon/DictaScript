@@ -27,6 +27,7 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
   const selectedNodeId = useWorkflowStore(s => s.selectedNodeId);
   const selected = nodes.find(n => n.id === selectedNodeId);
   const selectedDisabled = (selected?.data as any)?.disabled === true;
+  const canRemove = nodes.some(n => n.selected && n.id !== 'start') || (!!selected && selected.id !== 'start');
 
   const tree = useMemo(() => buildFlowTree(nodes, edges), [nodes, edges]);
   const blocks = useMemo(() => eachBlock(tree), [tree]);
@@ -55,7 +56,7 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
       label: selectedDisabled ? '启用' : '禁用（运行时跳过）',
       disabled: !selected || selectedNodeId === 'start',
     },
-    { key: 'remove', icon: <DeleteOutlined />, label: '删除', danger: true, extra: <span className="rpa-kbd">Del</span>, disabled: !selected || selectedNodeId === 'start' },
+    { key: 'remove', icon: <DeleteOutlined />, label: '删除', danger: true, extra: <span className="rpa-kbd">Del</span>, disabled: !canRemove },
   ];
 
   return (
@@ -89,12 +90,12 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
         <>
           <Tooltip title="按执行顺序重新排布（分支缩进到右边，和清单看到的是同一个形状）">
             <button className="text-btn" onClick={() => requestCanvas('layout')}>
-              <NodeIndexOutlined /> 整理布局
+              <NodeIndexOutlined /> <span className="editor-action-label">整理布局</span>
             </button>
           </Tooltip>
           <Tooltip title="把所有节点收进视野">
             <button className="text-btn" onClick={() => requestCanvas('fit')}>
-              <CompressOutlined /> 适应画布
+              <CompressOutlined /> <span className="editor-action-label">适应画布</span>
             </button>
           </Tooltip>
         </>
@@ -102,12 +103,12 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
         <>
           <Tooltip title="展开所有块">
             <button className="text-btn" disabled={containerIds.length === 0 || !allCollapsed} onClick={() => setCollapsedSteps([])}>
-              <ExpandAltOutlined /> 全部展开
+              <ExpandAltOutlined /> <span className="editor-action-label">全部展开</span>
             </button>
           </Tooltip>
           <Tooltip title="收起所有块，只看主干">
             <button className="text-btn" disabled={containerIds.length === 0 || allCollapsed} onClick={() => setCollapsedSteps(containerIds)}>
-              <ShrinkOutlined /> 全部收起
+              <ShrinkOutlined /> <span className="editor-action-label">全部收起</span>
             </button>
           </Tooltip>
         </>
@@ -127,7 +128,7 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
         }}
       >
         <button className="text-btn">
-          <MoreOutlined /> 编辑
+          <MoreOutlined /> <span className="editor-action-label">编辑</span>
         </button>
       </Dropdown>
     </div>

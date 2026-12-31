@@ -240,7 +240,7 @@ const MainLayout: React.FC = () => {
           <span className="app-statusbar__item" style={{ color: statusColor }}>
             <span className="rpa-status-dot" /> {statusText}
           </span>
-          <span className="app-statusbar__item" style={{ color: 'var(--text-4)' }}>
+          <span className="app-statusbar__item app-statusbar__hint" style={{ color: 'var(--text-4)' }}>
             拖拽组件添加 · <span className="rpa-kbd">F5</span> 运行 · <span className="rpa-kbd">Ctrl</span>+<span className="rpa-kbd">S</span> 保存 · <span className="rpa-kbd">Ctrl</span>+<span className="rpa-kbd">Z</span> 撤销
           </span>
         </div>

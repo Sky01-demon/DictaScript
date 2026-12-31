@@ -42,6 +42,8 @@ interface WorkflowState {
   addNode: (node: Node) => void;
   updateNodeData: (nodeId: string, data: any) => void;
   removeNode: (nodeId: string) => void;
+  /** 批量删除节点和它们两端的所有连线（只记一次撤销）；返回实际删除的节点数 */
+  removeNodes: (nodeIds: string[]) => number;
   addEdge: (edge: Edge) => void;
   removeEdge: (edgeId: string) => void;
   selectNode: (nodeId: string | null) => void;
@@ -200,6 +202,21 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     });
   },
 
+  removeNodes: (nodeIds) => {
+    const ids = new Set((nodeIds || []).filter(id => id && id !== 'start'));
+    if (ids.size === 0) return 0;
+    const { nodes, edges, selectedNodeId } = get();
+    const removed = nodes.filter(n => ids.has(n.id)).length;
+    if (removed === 0) return 0;
+    get().pushHistory();
+    set({
+      nodes: nodes.filter(n => !ids.has(n.id)).map(n => (n.selected ? { ...n, selected: false } : n)),
+      edges: edges.filter(e => !ids.has(e.source) && !ids.has(e.target)),
+      selectedNodeId: selectedNodeId && ids.has(selectedNodeId) ? null : selectedNodeId,
+    });
+    return removed;
+  },
+
   addEdge: (edge) => {
     const { edges } = get();
     get().pushHistory();
@@ -236,10 +253,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   copyNodes: (nodeIds) => {
     const { nodes, edges, selectedNodeId } = get();
+    const markedIds = nodes.filter(n => n.selected).map(n => n.id);
     const ids = nodeIds && nodeIds.length
       ? new Set(nodeIds)
-      : new Set(selectedNodeId ? [selectedNodeId] : []);
-    // 快照当前应选中的节点：没显式传入时以 selectedNodeId 为准
+      : new Set(markedIds.length > 0 ? markedIds : (selectedNodeId ? [selectedNodeId] : []));
+    // 快照当前应选中的节点：显式列表优先，其次画布框选标记，最后兼容旧的 selectedNodeId。
     const picked = nodes.filter(n => ids.has(n.id) && (n.data as any)?.activityType !== 'start');
     if (picked.length === 0) return 0;
     const pickedIds = new Set(picked.map(n => n.id));

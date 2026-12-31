@@ -627,6 +627,7 @@ const Toolbar: React.FC = () => {
 
   return (
     <div className="app-toolbar titlebar-drag" data-tauri-drag-region>
+      <div className="app-toolbar__main titlebar-drag" data-tauri-drag-region>
       {/* 品牌 */}
       <div className="brand titlebar-no-drag">
         <div className="brand__mark">
@@ -868,6 +869,7 @@ const Toolbar: React.FC = () => {
           <span className="rpa-status-dot" />
           {statusText}
         </span>
+      </div>
       </div>
 
       <SchedulerModal open={schedulerOpen} onClose={() => setSchedulerOpen(false)} />
