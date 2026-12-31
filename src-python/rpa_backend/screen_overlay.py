@@ -598,7 +598,14 @@ def _mgr(position: str | None = None, ttl_ms: int | None = None) -> _OverlayMana
 
 
 def start(*, position: str = "above", ttl_ms: int = 5000) -> bool:
-    """Start the dedicated Tk thread once; never raises into the voice worker."""
+    """Start the dedicated Tk thread once; never raises into the voice worker.
+
+    Windows keeps the original Tk + WS_EX_LAYERED overlay. On macOS Tk's
+    NSWindow path aborts the process (uncaught NSException from TkMacOSXMakeRealWindowExist),
+    so the overlay is reported as unavailable instead of being constructed.
+    """
+    if not IS_WINDOWS:
+        return False
     try:
         mgr = _mgr(position, ttl_ms)
         with _MANAGER_LOCK:

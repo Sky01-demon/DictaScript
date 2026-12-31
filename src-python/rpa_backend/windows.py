@@ -483,8 +483,30 @@ if not IS_WINDOWS:
             })
         return items
 
-    def list_windows(include_invisible: bool = False, include_untitled: bool = False, only_top_level: bool = True) -> list[dict]:  # type: ignore[misc]
-        return _mac_list_windows(include_invisible=include_invisible, include_untitled=include_untitled, only_top_level=only_top_level)
+    def list_windows(  # type: ignore[misc]
+        visible_only: bool = True,
+        title_only: bool = False,
+        include_tool_windows: bool = False,
+        min_width: int = 0,
+        min_height: int = 0,
+        include_invisible: bool = False,
+        include_untitled: bool = False,
+        only_top_level: bool = True,
+    ) -> list[dict]:
+        """macOS 兼容签名：同时接受 Win32 风格过滤参数与内部 include_* 参数。"""
+        wins = _mac_list_windows(
+            include_invisible=include_invisible or not visible_only,
+            include_untitled=include_untitled or not title_only,
+            only_top_level=only_top_level,
+        )
+        out = []
+        for w in wins:
+            if min_width and int(w["bounds"]["width"]) < min_width:
+                continue
+            if min_height and int(w["bounds"]["height"]) < min_height:
+                continue
+            out.append(w)
+        return out
 
     def find_windows(title_contains: str = "", process_name_filter: str = "", class_name: str = "", hwnd: int | None = None, **kwargs) -> list[dict]:  # type: ignore[misc]
         all_wins = list_windows(include_untitled=True)

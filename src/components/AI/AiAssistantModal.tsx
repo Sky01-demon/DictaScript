@@ -437,6 +437,11 @@ const AiAssistantModal: React.FC<Props> = ({ open, onClose, launchVoiceAssistant
                 <span style={{ color: 'var(--warn-text)' }}> 当前模型「{model.trim()}」不在服务返回的列表里，请重新选择或测试连接。</span>
               )}
               {!modelsBusy && !modelsErr && !modelsMsg && <span>打开后自动读取当前服务的模型列表；也可以手动输入模型 ID。</span>}
+              {config?.configPath && (
+                <div style={{ marginTop: 4, color: 'var(--text-3)', fontSize: 11, wordBreak: 'break-all' }}>
+                  配置文件：{config.configPath}
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-2 mt-2">
               <Button size="small" type="primary" loading={cfgBusy} onClick={saveConfig}>保存配置</Button>

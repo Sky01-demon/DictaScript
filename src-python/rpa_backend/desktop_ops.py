@@ -444,6 +444,52 @@ def _is_work_window(window: dict) -> bool:
     return not (style & excluded)
 
 
+def _mac_window_transform(title: str, dx: int, dy: int, dw: int, dh: int,
+                          width: int | None, height: int | None) -> dict:
+    """macOS：用 AXUIElement 移动/缩放非自身窗口（对标 Win32 SetWindowPos 版本）。"""
+    from . import macos_ax
+    own_pid = os.getpid()
+    try:
+        wins = win.list_windows(visible_only=True, title_only=True)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": f"枚举窗口失败: {exc}"}
+    wins = [w for w in wins
+            if int(w.get("pid") or 0) != own_pid and int(w.get("hwnd") or 0) > 0]
+    if title:
+        want = title.lower()
+        hits = [w for w in wins if want in str(w.get("title") or "").lower()]
+    else:
+        hits = [w for w in wins if str(w.get("title") or "").strip()]
+        active = [w for w in hits if w.get("active")]
+        if active:
+            hits = active + [w for w in hits if not w.get("active")]
+    if not hits:
+        if title:
+            return {"success": False, "error": f"未找到标题包含「{title}」的非自身窗口"}
+        return {"success": False, "error": "没有找到可操作的非自身普通窗口"}
+    target = hits[0]
+    hwnd = int(target["hwnd"])
+    before = dict(target.get("bounds") or {})
+    nw = int(width) if width is not None else int(before.get("width", 0)) + int(dw)
+    nh = int(height) if height is not None else int(before.get("height", 0)) + int(dh)
+    nx = int(before.get("x", 0)) + int(dx)
+    ny = int(before.get("y", 0)) + int(dy)
+    try:
+        res = macos_ax.ax_move_resize_window(hwnd, nx, ny, nw, nh)
+        after = dict(res.get("bounds") or {})
+        placed = bool(res.get("success")) and abs(int(after.get("x", 0)) - nx) <= 12             and abs(int(after.get("y", 0)) - ny) <= 12             and abs(int(after.get("width", 0)) - nw) <= 12             and abs(int(after.get("height", 0)) - nh) <= 12
+        detail = (f"窗口「{str(target.get('title') or '')[:48]}」"
+                  f"移到 ({int(after.get('x', 0))},{int(after.get('y', 0))}) "
+                  f"尺寸 {int(after.get('width', 0))}×{int(after.get('height', 0))}")
+        return {"success": placed, "ok": placed, "hwnd": hwnd,
+                "title": str(target.get("title") or "")[:120],
+                "before": before, "after": after, "detail": detail,
+                "error": "" if placed else "AXUIElement 未达到目标位置/尺寸"}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "hwnd": hwnd, "title": str(target.get("title") or "")[:120],
+                "error": f"window_transform 失败: {type(exc).__name__}: {exc}"}
+
+
 def window_transform(
     title: str = "",
     dx: int = 0,
@@ -468,6 +514,9 @@ def window_transform(
     if not any((dx, dy, dw, dh, width is not None, height is not None)):
         return {"success": False, "error": "window_transform 至少需要一个有效变换参数"}
     title = str(title or "").strip()
+    from .platform_utils import IS_MACOS
+    if IS_MACOS:
+        return _mac_window_transform(title, dx, dy, dw, dh, width, height)
     own_pid = os.getpid()
     own_processes = {"free-rpa-next.exe", "free-rpa-next-debug.exe", "dictascript.exe",
                      "dictascript 语音助手.exe", "dictascript-voice-cli.exe",

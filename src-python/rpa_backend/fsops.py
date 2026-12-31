@@ -273,21 +273,24 @@ def path_op(operation: str, path1: str = "", path2: str = "") -> dict:
     b = str(path2 or "")
     try:
         op = str(operation or "join")
+        # Windows 保持 ntpath 语义；macOS/Linux 用本机 os.path（POSIX 分隔符）。
+        import sys as _sys
+        _p = ntpath if _sys.platform == "win32" else os.path
         if op == "join":
-            return {"result": ntpath.join(a, b)}
+            return {"result": _p.join(a, b)}
         if op == "dirname":
-            return {"result": ntpath.dirname(a)}
+            return {"result": _p.dirname(a)}
         if op == "basename":
-            return {"result": ntpath.basename(a)}
+            return {"result": _p.basename(a)}
         if op == "extname":
-            return {"result": ntpath.splitext(a)[1]}
+            return {"result": _p.splitext(a)[1]}
         if op == "absolute":
             return {"result": os.path.abspath(a)}
         if op == "relative":
             # 与 Node path.relative(a, b) 语义一致：从 a 到 b 的相对路径
-            return {"result": ntpath.relpath(b, a) if b else a}
+            return {"result": _p.relpath(b, a) if b else a}
         if op == "normalize":
-            return {"result": ntpath.normpath(a)}
+            return {"result": _p.normpath(a)}
         return {"result": a, "error": f"未知路径操作: {op}"}
     except Exception as exc:
         return {"result": a, "error": str(exc)}

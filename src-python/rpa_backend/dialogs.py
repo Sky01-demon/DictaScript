@@ -262,8 +262,39 @@ def _folder_dialog(title: str, default_path: str = "") -> str:
         ole32.CoTaskMemFree(pidl)
 
 
+def _mac_select_path(mode: str, title: str, default_path: str = "") -> list[str]:
+    """macOS 原生选择器（AppleScript）。Windows 走原 Win32 对话框不变。"""
+    t = escape_applescript_string(title or "请选择")
+    m = str(mode or "openFile")
+    if m in ("openFolder", "openDirectory"):
+        script = f'POSIX path of (choose folder with prompt "{t}")'
+    elif m == "saveFile":
+        script = f'POSIX path of (choose file name with prompt "{t}")'
+    elif m in ("openMultiFile", "openFiles"):
+        script = (
+            f'set fs to (choose file with prompt "{t}" with multiple selections allowed)\n'
+            'set out to ""\n'
+            'repeat with f in fs\n'
+            '  set out to out & (POSIX path of f) & "\\n"\n'
+            'end repeat\n'
+            'return out'
+        )
+    else:
+        script = f'POSIX path of (choose file with prompt "{t}")'
+    rc, out, _ = run_osascript(script, timeout=300)
+    if rc != 0 or not out:
+        return []
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
 def select_path(mode: str = "openFile", title: str = "请选择", filters=None, default_path: str = "") -> dict:
     mode = str(mode or "openFile")
+    if IS_MACOS:
+        try:
+            paths = _mac_select_path(mode, title, default_path)
+            return {"canceled": len(paths) == 0, "paths": paths}
+        except Exception as exc:
+            raise RuntimeError(f"对话框失败: {exc}")
     try:
         if mode == "openFolder":
             path = _folder_dialog(title, default_path)
@@ -278,6 +309,9 @@ def select_path(mode: str = "openFile", title: str = "请选择", filters=None, 
 
 
 def open_file(default_name: str = "") -> dict:
+    if IS_MACOS:
+        paths = _mac_select_path("openFile", "打开流程", default_name)
+        return {"canceled": len(paths) == 0, "filePaths": paths}
     paths = _open_dialog(
         "openFile",
         "打开流程",
@@ -288,6 +322,9 @@ def open_file(default_name: str = "") -> dict:
 
 
 def save_file(default_name: str = "workflow.json") -> dict:
+    if IS_MACOS:
+        paths = _mac_select_path("saveFile", "保存流程", default_name)
+        return {"canceled": not bool(paths), "filePath": paths[0] if paths else ""}
     path = _save_dialog(
         "保存流程",
         [{"name": "RPA Flow Files", "extensions": ["rpa", "json"]}],
@@ -314,28 +351,4 @@ if not IS_WINDOWS:
             return rc == 0 and "确定" in out
         return False
 
-    def select_path(mode: str = "openFile", title: str = "请选择", filters=None, default_path: str = "") -> dict:  # type: ignore[misc]
-        if not IS_MACOS:
-            return {"canceled": True, "paths": []}
-        t = escape_applescript_string(title or "请选择")
-        m = str(mode or "openFile")
-        if m == "openDirectory":
-            script = f'POSIX path of (choose folder with prompt "{t}")'
-        elif m == "saveFile":
-            script = f'POSIX path of (choose file name with prompt "{t}")'
-        elif m == "openMultiFile":
-            script = (
-                f'set fs to (choose file with prompt "{t}" with multiple selections allowed)\n'
-                'set out to ""\n'
-                'repeat with f in fs\n'
-                '  set out to out & (POSIX path of f) & "\\n"\n'
-                'end repeat\n'
-                'return out'
-            )
-        else:
-            script = f'POSIX path of (choose file with prompt "{t}")'
-        rc, out, _ = run_osascript(script, timeout=300)
-        if rc != 0 or not out:
-            return {"canceled": True, "paths": []}
-        paths = [line.strip() for line in out.splitlines() if line.strip()]
-        return {"canceled": len(paths) == 0, "paths": paths}
+
