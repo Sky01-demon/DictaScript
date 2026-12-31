@@ -270,8 +270,11 @@ export function registerImageExecutors(register: RegisterFn) {
         try {
           const shot = await captureScreenWithSize();
           const res = await nextApi.image.ocr({ image: shot.dataUrl, language: String(language || 'chi_sim+eng') });
-          if (res?.ok) {
-            const items: any[] = Array.isArray(res.items) ? res.items : [];
+          if (res?.ok && !(Array.isArray(res.items) && res.items.length > 0)) {
+            // Windows ddddocr 等引擎成功时只返回文本、不带行级坐标；继续走下面的 Tesseract 回退。
+            ctx.log('warn', '⚠️ 后端 OCR 未返回文字坐标，改用 Tesseract 查找');
+          } else if (res?.ok) {
+            const items: any[] = res.items;
             const hit = items.find((it) => String(it?.text || '').includes(target))
               || (/[\u4e00-\u9fa5]/.test(target)
                 ? items.find((it) => target.includes(String(it?.text || '')))

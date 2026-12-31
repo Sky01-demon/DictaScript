@@ -76,6 +76,50 @@ check('部分匹配命中「小狗 AI」(150,600)', out?.found === true && out?.
 out = await executeActivity({ ...BASE, activityType: 'image.findText', config: { text: '微信' } } as any);
 check('无后端 OCR 时安全返回 found=false', out?.found === false, JSON.stringify(out));
 
+// 6) 后端 OCR 成功但不返回 items（Windows ddddocr）或 items 为空 → 必须执行 Tesseract 回退
+const originalFunction = globalThis.Function;
+let tessCalls: { image: any; language: string }[] = [];
+(globalThis as any).Function = function (...args: string[]) {
+  if (args.length === 2 && args[0] === 'specifier' && args[1] === 'return import(specifier)') {
+    return async (specifier: string) => {
+      if (specifier !== 'tesseract.js') throw new Error('unexpected import: ' + specifier);
+      return {
+        recognize: async (image: any, language: string) => {
+          tessCalls.push({ image, language });
+          return { data: { words: [{ text: '微信', bbox: { x0: 100, y0: 200, x1: 180, y1: 240 } }] } };
+        },
+      };
+    };
+  }
+  return new (originalFunction as any)(...args);
+};
+try {
+  const fallbackCases: { name: string; res: any }[] = [
+    { name: '后端 ok 但没有 items（ddddocr）', res: { ok: true, text: '微信', confidence: 0.9, engine: 'ddddocr' } },
+    { name: '后端 ok 但 items 为空', res: { ok: true, text: '微信', confidence: 0.9, engine: 'macos-vision', items: [] } },
+  ];
+  for (const c of fallbackCases) {
+    installBackend({ items: [], width: 1920, height: 1080, logicalWidth: 1920, logicalHeight: 1080 });
+    (globalThis as any).window.rpaNext.image.ocr = async () => c.res;
+    tessCalls = [];
+    out = await executeActivity({ ...BASE, activityType: 'image.findText', config: { text: '微信' } } as any);
+    check(
+      c.name + ' → Tesseract 回退找到 (140,220)',
+      tessCalls.length === 1 && tessCalls[0].image === 'data:image/png;base64,AAAA' && tessCalls[0].language === 'chi_sim+eng'
+        && out?.found === true && out?.x === 140 && out?.y === 220,
+      JSON.stringify({ out, tessCalls }),
+    );
+  }
+
+  // 非空 items 中没有目标文字 → 保持原行为：found=false，不再调用 Tesseract
+  installBackend({ items: ITEMS, width: 3840, height: 2160, logicalWidth: 1920, logicalHeight: 1080 });
+  tessCalls = [];
+  out = await executeActivity({ ...BASE, activityType: 'image.findText', config: { text: '不存在的文字' } } as any);
+  check('非空 items 未命中时 found=false 且不调用 Tesseract', out?.found === false && tessCalls.length === 0, JSON.stringify({ out, tessCalls }));
+} finally {
+  (globalThis as any).Function = originalFunction;
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) throw new Error(`${failed} 项失败`);
 
