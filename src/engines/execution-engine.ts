@@ -15,10 +15,10 @@ export interface EngineOptions {
   breakpoints?: Set<string>;
   stepMode?: boolean;
   stepDelay?: number; // ms between steps in step mode
-  /** 从指定节点开始跑（「从此处运行」/「单节点运行」）；不填 = 从开始节点 */
+  /** 从指定节点开始跑并继续下游（「从此处运行」）；不填 = 从开始节点 */
   startNodeId?: string;
   /**
-   * 只运行这一个节点：不跟随下游连线。
+   * 只运行这一个节点：独立入口，优先于 startNodeId，不跟随上下游连线。
    * 用于「仅运行此节点」调试——快速验证一个组件的配置对不对。
    */
   onlyNodeId?: string;
@@ -199,20 +199,32 @@ export class WorkflowEngine {
     options.onLog?.('info', '🚀 流程开始运行...');
 
     try {
-      // 起点不能写死 id：编辑器里的开始节点 id 是 'start'，但导入/手工拼的流程 id 可能不同。
-      // 之前写死 'start' 时，id 不一样的流程会「一个节点都不跑」却报运行成功（真机上踩过）。
-      const startNode = [...this.plan.nodes.values()].find(n => n.activityType === 'start') || this.plan.nodes.get('start');
-      if (!startNode) throw new Error('流程没有开始节点：请拖入一个「开始」组件后再运行');
-
-      // 「从当前节点运行」：不填就从开始节点；填了但找不到（节点被删了）就明确报错，
-      // 不能悄悄退回从头跑 —— 用户点的是「从此处运行」，从头跑等于偷偷换了目标。
-      let entryId = startNode.id;
-      if (options.startNodeId) {
-        if (!this.plan.nodes.has(options.startNodeId)) {
-          throw new Error('指定的起始节点不存在（可能已被删除），请重新选择节点');
+      let entryId: string;
+      const onlyId = options.onlyNodeId;
+      if (onlyId !== undefined) {
+        // 「仅运行此节点」是独立调试入口：优先于 startNodeId，且不要求节点连在开始节点下游。
+        // 显式传入空目标、或目标不存在都必须明确报错，不能退回从头跑或把整条流程跑完。
+        if (!onlyId || !this.plan.nodes.has(onlyId)) {
+          throw new Error('指定的单节点不存在（可能已被删除），请重新选择节点');
         }
-        entryId = options.startNodeId;
-        options.onLog?.('info', `▶️ 从「${this.plan.nodes.get(entryId)!.label}」开始运行（跳过它之前的节点）`);
+        entryId = onlyId;
+        options.onLog?.('info', `🔬 仅运行「${this.plan.nodes.get(entryId)!.label}」（不执行上下游节点）`);
+      } else {
+        // 起点不能写死 id：编辑器里的开始节点 id 是 'start'，但导入/手工拼的流程 id 可能不同。
+        // 之前写死 'start' 时，id 不一样的流程会「一个节点都不跑」却报运行成功（真机上踩过）。
+        const startNode = [...this.plan.nodes.values()].find(n => n.activityType === 'start') || this.plan.nodes.get('start');
+        if (!startNode) throw new Error('流程没有开始节点：请拖入一个「开始」组件后再运行');
+
+        // 「从当前节点运行」：不填就从开始节点；填了但找不到（节点被删了）就明确报错，
+        // 不能悄悄退回从头跑 —— 用户点的是「从此处运行」，从头跑等于偷偷换了目标。
+        entryId = startNode.id;
+        if (options.startNodeId) {
+          if (!this.plan.nodes.has(options.startNodeId)) {
+            throw new Error('指定的起始节点不存在（可能已被删除），请重新选择节点');
+          }
+          entryId = options.startNodeId;
+          options.onLog?.('info', `▶️ 从「${this.plan.nodes.get(entryId)!.label}」开始运行（跳过它之前的节点）`);
+        }
       }
       await this.executeFromNode(entryId, new Set(), options);
 
@@ -252,6 +264,11 @@ export class WorkflowEngine {
     // 用户临时排掉某一步（比如调试时不要发邮件）不用反复删节点再连回来。
     if (options.disabledNodeIds?.has(nodeId) && exeNode.activityType !== 'start') {
       options.onLog?.('warn', `⏭️ 已跳过（节点被禁用）: ${exeNode.label}`, nodeId);
+      // 单节点调试目标是禁用节点：只提示跳过，不能顺着任何出边跑到别的节点（包括 done）。
+      if (options.onlyNodeId && options.onlyNodeId === nodeId) {
+        options.onLog?.('info', `🔬 单节点「${exeNode.label}」已禁用，未执行其它节点`, nodeId);
+        return;
+      }
       const childVisited = new Set([...visited, nodeId]);
       // 分支类节点的出口含义不确定，禁用它时只看默认出边，避免跑到「失败分支」里
       const outs = (plan.edgesBySource.get(nodeId) || []);

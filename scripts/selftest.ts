@@ -3200,7 +3200,7 @@ check('组件总数 129（含新增的 desktop.mouseDrag）', allActivities.leng
           [edge('s', 'a'), edge('a', 'b')],
         );
         const order: string[] = [];
-        await engine.run({ startNodeId: 'a', onlyNodeId: 'a', onNodeStart: (id) => order.push(id) });
+        await engine.run({ onlyNodeId: 'a', onNodeStart: (id) => order.push(id) });
         check('「仅运行此节点」只执行 a，不触发下游 b', order.join(',') === 'a', order.join(','));
         check('「仅运行此节点」确实改了变量', engine.getRuntimeVars().x === 1, JSON.stringify(engine.getRuntimeVars()));
         check('「仅运行此节点」没有跑到 b（y 未赋值）', engine.getRuntimeVars().y === undefined);

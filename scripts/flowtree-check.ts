@@ -26,20 +26,28 @@ const ROOT: StepTarget = { parentId: null, handle: null, index: -1 };
 /** "a->b" / "a->b@loop" 这样的简写，方便断言连线 */
 const wires = (edges: Edge[]) =>
   edges.map(e => `${e.source}->${e.target}@${e.sourceHandle || 'default'}`).sort().join(' | ');
-const ids = (block: any): string[] => block.steps.map((s: any) => s.id).join(',');
+const ids = (block: any): string => block.steps.map((s: any) => s.id).join(',');
 const has = (edges: Edge[], s: string, t: string, h = 'default') =>
   edges.some(e => e.source === s && e.target === t && (e.sourceHandle || 'default') === h);
 
-async function runOrder(nodes: Node[], edges: Edge[], opts: any = {}) {
+async function runTrace(nodes: Node[], edges: Edge[], opts: any = {}) {
   const engine = new WorkflowEngine();
   engine.load(nodes, edges, [], []);
   const order: string[] = [];
+  const logs: string[] = [];
   let error: any = null;
   try {
-    await engine.run({ onNodeStart: (id) => order.push(id), ...opts });
+    await engine.run({
+      ...opts,
+      onNodeStart: (id) => order.push(id),
+      onLog: (_level, message) => logs.push(String(message)),
+    });
   } catch (e: any) { error = e; }
-  return { order, error, logs: [] as string[] };
+  return { order, logs, error };
 }
+
+const skipLogged = (logs: string[], label: string) =>
+  logs.some(m => m.includes('已跳过') && m.includes(label));
 
 async function main() {
   // ───────────────────────── 建树 ─────────────────────────
@@ -320,47 +328,47 @@ async function main() {
   {
     const nodes = [node('start', 'start'), node('c', 'flow.condition', { condition: '1 > 0' }), node('t', 'noop.t'), node('f', 'noop.f'), node('n', 'noop.n')];
     const withDone = [edge('start', 'c'), edge('c', 't', 'true'), edge('c', 'f', 'false'), edge('c', 'n', 'done')];
-    check('条件判断：分支走完后接着执行块后面的步骤', (await runOrder(nodes, withDone)).order.join() === 'start,c,t,n');
+    check('条件判断：分支走完后接着执行块后面的步骤', (await runTrace(nodes, withDone)).order.join() === 'start,c,t,n');
     const falseCase = nodes.map(n => n.id === 'c' ? node('c', 'flow.condition', { condition: '1 > 2' }) : n);
-    check('走另一支也一样会往下走', (await runOrder(falseCase, withDone)).order.join() === 'start,c,f,n');
+    check('走另一支也一样会往下走', (await runTrace(falseCase, withDone)).order.join() === 'start,c,f,n');
     const noDone = withDone.filter(e => e.sourceHandle !== 'done');
-    check('老流程没有「继续」出口：行为和以前一样（到此为止）', (await runOrder(nodes, noDone)).order.join() === 'start,c,t');
+    check('老流程没有「继续」出口：行为和以前一样（到此为止）', (await runTrace(nodes, noDone)).order.join() === 'start,c,t');
     const endInBranch = [edge('start', 'c'), edge('c', 't', 'true'), edge('c', 'end', 'false'), edge('c', 'n', 'done')];
     const ended = falseCase.map(n => n.id === 'f' ? node('end', 'flow.end') : n);
-    const er = await runOrder(ended, endInBranch);
+    const er = await runTrace(ended, endInBranch);
     check('分支里放了「流程结束」：真的结束，不再往下走', er.order.join() === 'start,c,end', er.order.join());
   }
   {
     const nodes = [node('start', 'start'), node('c', 'flow.condition', { condition: '{{i}} === 1' }), node('end', 'flow.end'), node('loop', 'flow.for', { count: '3' }), node('after', 'noop.after')];
     const edges = [edge('start', 'loop'), edge('loop', 'c', 'loop'), edge('c', 'end', 'true'), edge('loop', 'after', 'done')];
-    const r = await runOrder(nodes, edges, {});
+    const r = await runTrace(nodes, edges, {});
     check('「流程结束」在循环体里：只结束本轮（原有行为不变）', r.order.join() === 'start,loop,c,c,end,c,after' && r.order.filter(x => x === 'c').length === 3, r.order.join());
     check('「流程结束」不算出错', !r.error);
     registerExecutor('test.boom', async () => { throw new Error('测试爆炸'); });
     // 和全量自测里的 E2E-2 同一个形状：每个分支最后都连到同一个「流程结束」
     const fin = [node('start', 'start'), node('try', 'flow.try'), node('boom', 'test.boom'), node('cat', 'noop.cat'), node('end', 'flow.end'), node('fin', 'noop.fin'), node('n', 'noop.n')];
     const fe = [edge('start', 'try'), edge('try', 'boom', 'try'), edge('try', 'cat', 'catch'), edge('cat', 'end'), edge('try', 'fin', 'finally'), edge('try', 'n', 'done')];
-    const fr = await runOrder(fin, fe, {});
+    const fr = await runTrace(fin, fe, {});
     check('「出错时」里放了「流程结束」：「最后执行」照常执行，之后不再往下接', fr.order.join() === 'start,try,boom,cat,end,fin', fr.order.join());
     const ty = [node('start', 'start'), node('try', 'flow.try'), node('boom', 'test.boom'), node('end', 'flow.end'), node('cat', 'noop.cat'), node('n', 'noop.n')];
     const te = [edge('start', 'try'), edge('try', 'boom', 'try'), edge('try', 'end', 'catch'), edge('try', 'n', 'done')];
-    const tr = await runOrder(ty, te, {});
+    const tr = await runTrace(ty, te, {});
     check('异常处理：出错走到「出错时」；「出错时」里放了「流程结束」就到此为止', tr.order.join() === 'start,try,boom,end', tr.order.join());
     const te3 = [edge('start', 'try'), edge('try', 'boom', 'try'), edge('try', 'cat', 'catch'), edge('try', 'n', 'done')];
-    const tr3 = await runOrder(ty, te3, {});
+    const tr3 = await runTrace(ty, te3, {});
     check('「出错时」走完后接着往下走', tr3.order.join() === 'start,try,boom,cat,n', tr3.order.join());
     const te4 = [edge('start', 'try'), edge('try', 'a', 'try'), edge('try', 'cat', 'catch'), edge('try', 'n', 'done')];
-    const tr4 = await runOrder([...ty, node('a', 'noop.a')], te4, {});
+    const tr4 = await runTrace([...ty, node('a', 'noop.a')], te4, {});
     check('没出错时不走「出错时」，直接往下', tr4.order.join() === 'start,try,a,n', tr4.order.join());
     check('被捕获的错误不算流程失败', !tr.error);
     const te2 = [edge('start', 'try'), edge('try', 'a', 'try'), edge('try', 'cat', 'catch'), edge('a', 'end'), edge('try', 'n', 'done')];
-    const tr2 = await runOrder([...ty, node('a', 'noop.a')], te2, {});
+    const tr2 = await runTrace([...ty, node('a', 'noop.a')], te2, {});
     check('正常流程里放「流程结束」：不会被「出错时」吞掉，也不往下走', tr2.order.join() === 'start,try,a,end', tr2.order.join());
   }
   {
     const nodes = [node('start', 'start'), node('loop', 'flow.for', { count: '3' }), node('body', 'noop.body'), node('after', 'noop.after')];
     const edges = [edge('start', 'loop'), edge('loop', 'body', 'loop'), edge('loop', 'after', 'done')];
-    const r = await runOrder(nodes, edges, { disabledNodeIds: new Set(['loop']) });
+    const r = await runTrace(nodes, edges, { disabledNodeIds: new Set(['loop']) });
     check('禁用循环 = 整个循环不跑，直接到循环后面', r.order.join() === 'start,after', r.order.join());
   }
   {
@@ -373,12 +381,12 @@ async function main() {
       node('c', 'noop.c'),
     ];
     const edges = [edge('start', 'a'), edge('a', 'b'), edge('b', 'c')];
-    const savedOnly = await runOrder(nodes, edges);
+    const savedOnly = await runTrace(nodes, edges);
     check('节点保存 disabled=true：只传日志回调也会跳过它', savedOnly.order.join() === 'start,b,c', savedOnly.order.join());
-    const merged = await runOrder(nodes, edges, { disabledNodeIds: new Set(['b']) });
+    const merged = await runTrace(nodes, edges, { disabledNodeIds: new Set(['b']) });
     check('保存的禁用标记与调用方临时禁用集合取并集', merged.order.join() === 'start,c', merged.order.join());
     const startFlagged = [node('start', 'start', {}, true), node('a', 'noop.a')];
-    const startRun = await runOrder(startFlagged, [edge('start', 'a')]);
+    const startRun = await runTrace(startFlagged, [edge('start', 'a')]);
     check('开始节点例外仍保留：即使带 disabled 标记也照常作为入口运行', startRun.order.join() === 'start,a', startRun.order.join());
   }
   {
@@ -390,7 +398,7 @@ async function main() {
       node('n', 'noop.n'),
     ];
     const edges = [edge('start', 'c'), edge('c', 't', 'true'), edge('c', 'f', 'false'), edge('c', 'n', 'done')];
-    const r = await runOrder(nodes, edges);
+    const r = await runTrace(nodes, edges);
     check('保存的禁用条件节点：整块跳过并走 done 出口', r.order.join() === 'start,n', r.order.join());
     const loopNodes = [
       node('start', 'start'),
@@ -399,7 +407,7 @@ async function main() {
       node('after', 'noop.after'),
     ];
     const loopEdges = [edge('start', 'loop'), edge('loop', 'body', 'loop'), edge('loop', 'after', 'done')];
-    const lr = await runOrder(loopNodes, loopEdges);
+    const lr = await runTrace(loopNodes, loopEdges);
     check('保存的禁用循环节点：走 done 出口，不进入循环体', lr.order.join() === 'start,after', lr.order.join());
   }
 
@@ -430,6 +438,84 @@ async function main() {
     check('主流程一条竖线', pos.start.x === pos.a.x && pos.a.x === pos.loop.x && pos.loop.x === pos.b.x && pos.start.y < pos.a.y && pos.a.y < pos.loop.y);
     check('循环体缩进到右边、紧跟在循环下面', pos.x.x === pos.loop.x + 300 && pos.x.y === pos.loop.y + 120, JSON.stringify(pos));
     check('块后面的步骤排在整块的下面，不重叠', pos.b.y > pos.x.y && pos.b.y >= pos.x.y + 120, JSON.stringify(pos));
+  }
+
+  // ───────────────────── 单节点运行契约（onlyNodeId） ─────────────────────
+  console.log('\n[11] 单节点运行（onlyNodeId）');
+  {
+    const baseNodes = () => [
+      node('start', 'start'), node('a', 'noop.a'), node('b', 'noop.b'), node('c', 'noop.c'), node('d', 'noop.d'),
+    ];
+    const baseEdges = () => [
+      edge('start', 'a'), edge('a', 'b'), edge('b', 'c'), edge('c', 'd'),
+    ];
+
+    const normal = await runTrace(baseNodes(), baseEdges());
+    check('普通运行对照：仍从开始节点完整执行',
+      !normal.error && normal.order.join() === 'start,a,b,c,d',
+      `error=${normal.error?.message || 'none'} order=${normal.order.join()}`);
+
+    const undefinedOnly = await runTrace(baseNodes(), baseEdges(), { onlyNodeId: undefined });
+    check('onlyNodeId 为 undefined 时仍按普通运行完整执行',
+      !undefinedOnly.error && undefinedOnly.order.join() === 'start,a,b,c,d',
+      `error=${undefinedOnly.error?.message || 'none'} order=${undefinedOnly.order.join()}`);
+
+    const fromB = await runTrace(baseNodes(), baseEdges(), { startNodeId: 'b' });
+    check('从此处运行对照：从 b 开始并继续下游 c,d',
+      !fromB.error && fromB.order.join() === 'b,c,d',
+      `error=${fromB.error?.message || 'none'} order=${fromB.order.join()}`);
+
+    const onlyB = await runTrace(baseNodes(), baseEdges(), { onlyNodeId: 'b' });
+    check('只传 onlyNodeId（真实菜单参数）只执行目标 b',
+      !onlyB.error && onlyB.order.join() === 'b',
+      `error=${onlyB.error?.message || 'none'} order=${onlyB.order.join()}`);
+    check('单节点运行隔离上游（不执行 start/a）',
+      !onlyB.error && onlyB.order.includes('b') && !onlyB.order.includes('start') && !onlyB.order.includes('a'), onlyB.order.join());
+    check('单节点运行隔离下游（不执行 c/d）',
+      !onlyB.error && onlyB.order.includes('b') && !onlyB.order.includes('c') && !onlyB.order.includes('d'), onlyB.order.join());
+
+    const both = await runTrace(baseNodes(), baseEdges(), { startNodeId: 'a', onlyNodeId: 'b' });
+    check('同时传入时 onlyNodeId 优先于 startNodeId',
+      !both.error && both.order.join() === 'b',
+      `error=${both.error?.message || 'none'} order=${both.order.join()}`);
+
+    const bothMissingStart = await runTrace(baseNodes(), baseEdges(), { startNodeId: 'ghost-start', onlyNodeId: 'b' });
+    check('onlyNodeId 存在时不因被忽略的 startNodeId 缺失而报错',
+      !bothMissingStart.error && bothMissingStart.order.join() === 'b',
+      `error=${bothMissingStart.error?.message || 'none'} order=${bothMissingStart.order.join()}`);
+
+    const missingTarget = await runTrace(baseNodes(), baseEdges(), { onlyNodeId: 'ghost-node' });
+    check('onlyNodeId 目标不存在时明确报错且不运行任何节点',
+      !!missingTarget.error && /指定的单节点不存在/.test(String(missingTarget.error.message)) && missingTarget.order.length === 0,
+      `error=${missingTarget.error?.message || 'none'} order=${missingTarget.order.join()}`);
+
+    const emptyTarget = await runTrace(baseNodes(), baseEdges(), { onlyNodeId: '' });
+    check('显式传入空字符串 onlyNodeId：与不存在目标同样报错且不运行任何节点',
+      !!emptyTarget.error && /指定的单节点不存在/.test(String(emptyTarget.error.message)) && emptyTarget.order.length === 0,
+      `error=${emptyTarget.error?.message || 'none'} order=${emptyTarget.order.join()}`);
+
+    const disconnectedNodes = [
+      node('start', 'start'), node('a', 'noop.a'), node('orphan1', 'noop.orphan1'), node('orphan2', 'noop.orphan2'),
+    ];
+    const disconnectedEdges = [edge('start', 'a'), edge('orphan1', 'orphan2')];
+    const orphan = await runTrace(disconnectedNodes, disconnectedEdges, { onlyNodeId: 'orphan1' });
+    check('断开但存在的目标只执行自身，不沿其下游扩散',
+      !orphan.error && orphan.order.join() === 'orphan1',
+      `error=${orphan.error?.message || 'none'} order=${orphan.order.join()}`);
+
+    const disabledSavedNodes = [
+      node('start', 'start'), node('a', 'noop.a'), node('b', 'noop.b', {}, true), node('c', 'noop.c'),
+    ];
+    const disabledSavedEdges = [edge('start', 'a'), edge('a', 'b'), edge('b', 'c')];
+    const savedSkip = await runTrace(disabledSavedNodes, disabledSavedEdges, { onlyNodeId: 'b' });
+    check('onlyNodeId 指向已保存禁用的目标：只提示跳过，不执行任何其它节点',
+      !savedSkip.error && savedSkip.order.length === 0 && skipLogged(savedSkip.logs, 'b'),
+      `error=${savedSkip.error?.message || 'none'} order=${savedSkip.order.join()} logs=${savedSkip.logs.join(' | ')}`);
+
+    const tempSkip = await runTrace(baseNodes(), baseEdges(), { onlyNodeId: 'b', disabledNodeIds: new Set(['b']) });
+    check('onlyNodeId 指向本次临时禁用的目标：只提示跳过，不执行任何其它节点',
+      !tempSkip.error && tempSkip.order.length === 0 && skipLogged(tempSkip.logs, 'b'),
+      `error=${tempSkip.error?.message || 'none'} order=${tempSkip.order.join()} logs=${tempSkip.logs.join(' | ')}`);
   }
 }
 
