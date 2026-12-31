@@ -18,7 +18,7 @@ DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，�
 
 ### 下载安装
 
-- 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布；当前最新版本为 `v0.9.1`，下载 `DictaScript-Setup-0.9.1.exe`。
+- 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布；当前最新版本为 `v0.9.2`，下载 `DictaScript-Setup-0.9.2.exe`。
 - 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台、语音助手、语音模型及许可材料；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供。
 - 当前安装包未做正式 Authenticode 代码签名，Windows 可能显示未知发布者提示；校验值见对应 Release。
 

@@ -1,6 +1,6 @@
 [project]
 name = "dictascript-backend"
-version = "0.9.1"
+version = "0.9.2"
 description = "DictaScript 的 Python 后端（窗口/UIA/录制/AI），由 tauri-plugin-py-runtime 托管"
 requires-python = ">=3.11"
 dependencies = [

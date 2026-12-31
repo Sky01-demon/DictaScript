@@ -1,6 +1,6 @@
 {
   "name": "dictascript",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "DictaScript - 可视化流程自动化平台",
   "scripts": {
     "dev": "vite",
