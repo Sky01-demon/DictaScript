@@ -403,37 +403,8 @@ async function main() {
     check('保存的禁用循环节点：走 done 出口，不进入循环体', lr.order.join() === 'start,after', lr.order.join());
   }
 
-  // ───────────────────── 禁用节点校验 ─────────────────────
-  console.log('\n[9] 禁用节点校验');
-  {
-    const edges = [edge('start', 'log'), edge('log', 'end')];
-    const makeNodes = (disabled: boolean) => [
-      node('start', 'start'),
-      node('log', 'system.log', { message: '' }, disabled),
-      node('end', 'flow.end'),
-    ];
-    const disabledResult = validateFlow(makeNodes(true), edges);
-    check('禁用的节点必填项为空时不拦截运行', disabledResult.errors.length === 0, disabledResult.errors.join('; '));
-    const enabledResult = validateFlow(makeNodes(false), edges);
-    check('重新启用后必填校验恢复', enabledResult.errors.some(e => e.includes('日志内容')), enabledResult.errors.join('; '));
-    const structural = validateFlow(makeNodes(true), [edge('start', 'log'), edge('log', 'missing')]);
-    check('禁用节点仍参与连线结构校验', structural.errors.some(e => e.includes('终点节点不存在')), structural.errors.join('; '));
-  }
-
-  // ───────────────────────── 排版 ─────────────────────────
-  console.log('\n[10] 自动排版');
-  {
-    const nodes = [node('start', 'start'), node('a', 'noop.a'), node('loop', 'flow.for'), node('x', 'noop.x'), node('b', 'noop.b')];
-    const edges = [edge('start', 'a'), edge('a', 'loop'), edge('loop', 'x', 'loop'), edge('loop', 'b', 'done')];
-    const laid = layoutFlow(nodes as any, edges) as any[];
-    const pos = Object.fromEntries(laid.map((n: any) => [n.id, n.position]));
-    check('主流程一条竖线', pos.start.x === pos.a.x && pos.a.x === pos.loop.x && pos.loop.x === pos.b.x && pos.start.y < pos.a.y && pos.a.y < pos.loop.y);
-    check('循环体缩进到右边、紧跟在循环下面', pos.x.x === pos.loop.x + 300 && pos.x.y === pos.loop.y + 120, JSON.stringify(pos));
-    check('块后面的步骤排在整块的下面，不重叠', pos.b.y > pos.x.y && pos.b.y >= pos.x.y + 120, JSON.stringify(pos));
-  }
-
   // ───────────────────── 禁用容器出口语义 ─────────────────────
-  console.log('\n[11] 禁用容器出口语义（六类容器）');
+  console.log('\n[8a] 禁用容器出口语义（六类容器）');
   {
     // 独立容器回归助手：必须捕获异常并读取真实日志，避免执行异常后空顺序造成假绿。
     async function runContainerTrace(nodes: Node[], edges: Edge[], opts: any = {}) {
@@ -559,6 +530,35 @@ async function main() {
           `error=${r.error?.message || 'none'} order=${r.order.join()} logs=${r.logs.join(' | ')}`);
       }
     }
+  }
+
+  // ───────────────────── 禁用节点校验 ─────────────────────
+  console.log('\n[9] 禁用节点校验');
+  {
+    const edges = [edge('start', 'log'), edge('log', 'end')];
+    const makeNodes = (disabled: boolean) => [
+      node('start', 'start'),
+      node('log', 'system.log', { message: '' }, disabled),
+      node('end', 'flow.end'),
+    ];
+    const disabledResult = validateFlow(makeNodes(true), edges);
+    check('禁用的节点必填项为空时不拦截运行', disabledResult.errors.length === 0, disabledResult.errors.join('; '));
+    const enabledResult = validateFlow(makeNodes(false), edges);
+    check('重新启用后必填校验恢复', enabledResult.errors.some(e => e.includes('日志内容')), enabledResult.errors.join('; '));
+    const structural = validateFlow(makeNodes(true), [edge('start', 'log'), edge('log', 'missing')]);
+    check('禁用节点仍参与连线结构校验', structural.errors.some(e => e.includes('终点节点不存在')), structural.errors.join('; '));
+  }
+
+  // ───────────────────────── 排版 ─────────────────────────
+  console.log('\n[10] 自动排版');
+  {
+    const nodes = [node('start', 'start'), node('a', 'noop.a'), node('loop', 'flow.for'), node('x', 'noop.x'), node('b', 'noop.b')];
+    const edges = [edge('start', 'a'), edge('a', 'loop'), edge('loop', 'x', 'loop'), edge('loop', 'b', 'done')];
+    const laid = layoutFlow(nodes as any, edges) as any[];
+    const pos = Object.fromEntries(laid.map((n: any) => [n.id, n.position]));
+    check('主流程一条竖线', pos.start.x === pos.a.x && pos.a.x === pos.loop.x && pos.loop.x === pos.b.x && pos.start.y < pos.a.y && pos.a.y < pos.loop.y);
+    check('循环体缩进到右边、紧跟在循环下面', pos.x.x === pos.loop.x + 300 && pos.x.y === pos.loop.y + 120, JSON.stringify(pos));
+    check('块后面的步骤排在整块的下面，不重叠', pos.b.y > pos.x.y && pos.b.y >= pos.x.y + 120, JSON.stringify(pos));
   }
 }
 
