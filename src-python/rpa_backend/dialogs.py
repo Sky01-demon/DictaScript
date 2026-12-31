@@ -8,12 +8,19 @@ from __future__ import annotations
 import ctypes
 import os
 import threading
-from ctypes import wintypes
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-comdlg32 = ctypes.WinDLL("comdlg32", use_last_error=True)
-shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+from .platform_utils import IS_MACOS, IS_WINDOWS, escape_applescript_string, run_osascript
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    comdlg32 = ctypes.WinDLL("comdlg32", use_last_error=True)
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+else:
+    wintypes = None  # type: ignore[assignment]
+    user32 = comdlg32 = shell32 = ole32 = None  # type: ignore[assignment]
 
 MB_OK = 0x00000000
 MB_YESNO = 0x00000004
@@ -42,61 +49,62 @@ MAX_PATH = 260
 _FILE_BUFFER_CHARS = 65536
 
 
-class OPENFILENAMEW(ctypes.Structure):
-    _fields_ = [
-        ("lStructSize", wintypes.DWORD),
-        ("hwndOwner", wintypes.HWND),
-        ("hInstance", wintypes.HINSTANCE),
-        ("lpstrFilter", wintypes.LPCWSTR),
-        ("lpstrCustomFilter", wintypes.LPWSTR),
-        ("nMaxCustFilter", wintypes.DWORD),
-        ("nFilterIndex", wintypes.DWORD),
-        ("lpstrFile", wintypes.LPWSTR),
-        ("nMaxFile", wintypes.DWORD),
-        ("lpstrFileTitle", wintypes.LPWSTR),
-        ("nMaxFileTitle", wintypes.DWORD),
-        ("lpstrInitialDir", wintypes.LPCWSTR),
-        ("lpstrTitle", wintypes.LPCWSTR),
-        ("Flags", wintypes.DWORD),
-        ("nFileOffset", wintypes.WORD),
-        ("nFileExtension", wintypes.WORD),
-        ("lpstrDefExt", wintypes.LPCWSTR),
-        ("lCustData", wintypes.LPARAM),
-        ("lpfnHook", ctypes.c_void_p),
-        ("lpTemplateName", wintypes.LPCWSTR),
-        ("pvReserved", ctypes.c_void_p),
-        ("dwReserved", wintypes.DWORD),
-        ("FlagsEx", wintypes.DWORD),
-    ]
+if IS_WINDOWS:
+    class OPENFILENAMEW(ctypes.Structure):
+        _fields_ = [
+            ("lStructSize", wintypes.DWORD),
+            ("hwndOwner", wintypes.HWND),
+            ("hInstance", wintypes.HINSTANCE),
+            ("lpstrFilter", wintypes.LPCWSTR),
+            ("lpstrCustomFilter", wintypes.LPWSTR),
+            ("nMaxCustFilter", wintypes.DWORD),
+            ("nFilterIndex", wintypes.DWORD),
+            ("lpstrFile", wintypes.LPWSTR),
+            ("nMaxFile", wintypes.DWORD),
+            ("lpstrFileTitle", wintypes.LPWSTR),
+            ("nMaxFileTitle", wintypes.DWORD),
+            ("lpstrInitialDir", wintypes.LPCWSTR),
+            ("lpstrTitle", wintypes.LPCWSTR),
+            ("Flags", wintypes.DWORD),
+            ("nFileOffset", wintypes.WORD),
+            ("nFileExtension", wintypes.WORD),
+            ("lpstrDefExt", wintypes.LPCWSTR),
+            ("lCustData", wintypes.LPARAM),
+            ("lpfnHook", ctypes.c_void_p),
+            ("lpTemplateName", wintypes.LPCWSTR),
+            ("pvReserved", ctypes.c_void_p),
+            ("dwReserved", wintypes.DWORD),
+            ("FlagsEx", wintypes.DWORD),
+        ]
 
 
-class BROWSEINFOW(ctypes.Structure):
-    _fields_ = [
-        ("hwndOwner", wintypes.HWND),
-        ("pidlRoot", ctypes.c_void_p),
-        ("pszDisplayName", wintypes.LPWSTR),
-        ("lpszTitle", wintypes.LPCWSTR),
-        ("ulFlags", wintypes.UINT),
-        ("lpfn", ctypes.c_void_p),
-        ("lParam", wintypes.LPARAM),
-        ("iImage", ctypes.c_int),
-    ]
+    class BROWSEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("hwndOwner", wintypes.HWND),
+            ("pidlRoot", ctypes.c_void_p),
+            ("pszDisplayName", wintypes.LPWSTR),
+            ("lpszTitle", wintypes.LPCWSTR),
+            ("ulFlags", wintypes.UINT),
+            ("lpfn", ctypes.c_void_p),
+            ("lParam", wintypes.LPARAM),
+            ("iImage", ctypes.c_int),
+        ]
 
 
-user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
-user32.MessageBoxW.restype = ctypes.c_int
-user32.GetForegroundWindow.restype = wintypes.HWND
-comdlg32.GetOpenFileNameW.argtypes = [ctypes.POINTER(OPENFILENAMEW)]
-comdlg32.GetOpenFileNameW.restype = wintypes.BOOL
-comdlg32.GetSaveFileNameW.argtypes = [ctypes.POINTER(OPENFILENAMEW)]
-comdlg32.GetSaveFileNameW.restype = wintypes.BOOL
-shell32.SHBrowseForFolderW.argtypes = [ctypes.POINTER(BROWSEINFOW)]
-shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
-shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
-shell32.SHGetPathFromIDListW.restype = wintypes.BOOL
-ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+    user32.MessageBoxW.restype = ctypes.c_int
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    comdlg32.GetOpenFileNameW.argtypes = [ctypes.POINTER(OPENFILENAMEW)]
+    comdlg32.GetOpenFileNameW.restype = wintypes.BOOL
+    comdlg32.GetSaveFileNameW.argtypes = [ctypes.POINTER(OPENFILENAMEW)]
+    comdlg32.GetSaveFileNameW.restype = wintypes.BOOL
+    shell32.SHBrowseForFolderW.argtypes = [ctypes.POINTER(BROWSEINFOW)]
+    shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
+    shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
+    shell32.SHGetPathFromIDListW.restype = wintypes.BOOL
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
 
-_tls = threading.local()
+    _tls = threading.local()
 
 
 def _ensure_com() -> None:
@@ -254,8 +262,39 @@ def _folder_dialog(title: str, default_path: str = "") -> str:
         ole32.CoTaskMemFree(pidl)
 
 
+def _mac_select_path(mode: str, title: str, default_path: str = "") -> list[str]:
+    """macOS 原生选择器（AppleScript）。Windows 走原 Win32 对话框不变。"""
+    t = escape_applescript_string(title or "请选择")
+    m = str(mode or "openFile")
+    if m in ("openFolder", "openDirectory"):
+        script = f'POSIX path of (choose folder with prompt "{t}")'
+    elif m == "saveFile":
+        script = f'POSIX path of (choose file name with prompt "{t}")'
+    elif m in ("openMultiFile", "openFiles"):
+        script = (
+            f'set fs to (choose file with prompt "{t}" with multiple selections allowed)\n'
+            'set out to ""\n'
+            'repeat with f in fs\n'
+            '  set out to out & (POSIX path of f) & "\\n"\n'
+            'end repeat\n'
+            'return out'
+        )
+    else:
+        script = f'POSIX path of (choose file with prompt "{t}")'
+    rc, out, _ = run_osascript(script, timeout=300)
+    if rc != 0 or not out:
+        return []
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
 def select_path(mode: str = "openFile", title: str = "请选择", filters=None, default_path: str = "") -> dict:
     mode = str(mode or "openFile")
+    if IS_MACOS:
+        try:
+            paths = _mac_select_path(mode, title, default_path)
+            return {"canceled": len(paths) == 0, "paths": paths}
+        except Exception as exc:
+            raise RuntimeError(f"对话框失败: {exc}")
     try:
         if mode == "openFolder":
             path = _folder_dialog(title, default_path)
@@ -270,6 +309,9 @@ def select_path(mode: str = "openFile", title: str = "请选择", filters=None, 
 
 
 def open_file(default_name: str = "") -> dict:
+    if IS_MACOS:
+        paths = _mac_select_path("openFile", "打开流程", default_name)
+        return {"canceled": len(paths) == 0, "filePaths": paths}
     paths = _open_dialog(
         "openFile",
         "打开流程",
@@ -280,9 +322,33 @@ def open_file(default_name: str = "") -> dict:
 
 
 def save_file(default_name: str = "workflow.json") -> dict:
+    if IS_MACOS:
+        paths = _mac_select_path("saveFile", "保存流程", default_name)
+        return {"canceled": not bool(paths), "filePath": paths[0] if paths else ""}
     path = _save_dialog(
         "保存流程",
         [{"name": "RPA Flow Files", "extensions": ["rpa", "json"]}],
         default_name or "workflow.json",
     )
     return {"canceled": not bool(path), "filePath": path or ""}
+
+
+if not IS_WINDOWS:
+    def message_box(kind: str = "info", title: str = "提示", message: str = "") -> dict:  # type: ignore[misc]
+        if IS_MACOS:
+            t = escape_applescript_string(title or "提示")
+            m = escape_applescript_string(message or "")
+            icon = "stop" if kind == "error" else ("caution" if kind == "warning" else "note")
+            rc, _, _ = run_osascript(f'display dialog "{m}" with title "{t}" buttons {{"确定"}} default button "确定" with icon {icon}', timeout=120)
+            return {"shown": rc == 0}
+        return {"shown": False}
+
+    def confirm(title: str = "请确认", message: str = "") -> bool:  # type: ignore[misc]
+        if IS_MACOS:
+            t = escape_applescript_string(title or "请确认")
+            m = escape_applescript_string(message or "")
+            rc, out, _ = run_osascript(f'display dialog "{m}" with title "{t}" buttons {{"取消", "确定"}} default button "确定" with icon caution', timeout=120)
+            return rc == 0 and "确定" in out
+        return False
+
+

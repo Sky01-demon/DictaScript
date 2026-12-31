@@ -16,6 +16,24 @@ export async function captureScreen(): Promise<string> {
   return String(res.dataUrl);
 }
 
+/** 截屏并带上尺寸信息：OCR/模板匹配给的是图片像素坐标，点击要的是逻辑坐标。 */
+export async function captureScreenWithSize(): Promise<{
+  dataUrl: string; width: number; height: number; logicalWidth: number; logicalHeight: number;
+  scaleX: number; scaleY: number;
+}> {
+  const api = getApi();
+  if (!api?.screenshot) throw new Error('屏幕截图需要 Electron 桌面版');
+  const res = await api.screenshot();
+  if (!res?.success || !res.dataUrl) throw new Error(res?.error || '屏幕截图失败');
+  const width = Number(res.width) || 0;
+  const height = Number(res.height) || 0;
+  const logicalWidth = Number(res.logicalWidth) || width || 0;
+  const logicalHeight = Number(res.logicalHeight) || height || 0;
+  const scaleX = width > 0 && logicalWidth > 0 ? logicalWidth / width : 1;
+  const scaleY = height > 0 && logicalHeight > 0 ? logicalHeight / height : 1;
+  return { dataUrl: String(res.dataUrl), width, height, logicalWidth, logicalHeight, scaleX, scaleY };
+}
+
 /** 解析 "x,y,w,h" 区域 */
 export function parseRegion(region?: string): { x: number; y: number; width: number; height: number } | null {
   if (!region) return null;
@@ -169,15 +187,19 @@ export function registerImageExecutors(register: RegisterFn) {
     ctx.log('info', `🔍 屏幕查找图像: ${templatePath || '未指定'} (阈值 ${threshold})`);
     try {
       if (!templatePath) throw new Error('缺少模板图片路径');
-      const screenPixels = await loadPixels(await captureScreen());
+      const shot = await captureScreenWithSize();
+      const screenPixels = await loadPixels(shot.dataUrl);
       const templatePixels = await loadPixels(await readImageSource(String(templatePath)));
       const hit = matchTemplate(screenPixels, templatePixels, {
         threshold: Number(threshold) || 0.8,
         tolerance: Number(tolerance) || 30,
       });
       if (hit) {
-        ctx.log('success', `✅ 找到图像，位置 (${hit.x}, ${hit.y})，相似度 ${(hit.confidence * 100).toFixed(1)}%`);
-        return { found: true, x: hit.x, y: hit.y, confidence: Number(hit.confidence.toFixed(4)) };
+        // 匹配结果是截图像素坐标；点击用逻辑坐标，按截图缩放比换算（Retina 差 2 倍）。
+        const x = Math.round(hit.x * shot.scaleX);
+        const y = Math.round(hit.y * shot.scaleY);
+        ctx.log('success', `✅ 找到图像，位置 (${x}, ${y})，相似度 ${(hit.confidence * 100).toFixed(1)}%`);
+        return { found: true, x, y, confidence: Number(hit.confidence.toFixed(4)) };
       }
       ctx.log('warn', '⚠️ 未在屏幕中找到匹配图像');
       return { found: false, x: 0, y: 0, confidence: 0 };
@@ -195,6 +217,7 @@ export function registerImageExecutors(register: RegisterFn) {
       let text = '';
       let confidence = 0;
       let usedEngine = '';
+      let ocrItems: any[] = [];
       const nextApi = typeof window !== 'undefined' ? (window as any).rpaNext : undefined;
       if (nextApi?.image?.ocr) {
         try {
@@ -203,6 +226,8 @@ export function registerImageExecutors(register: RegisterFn) {
             text = String(res.text || '');
             confidence = Number(res.confidence) || 0;
             usedEngine = String(res.engine || 'ddddocr');
+            // 行级坐标（macOS Vision 提供，像素坐标）一并给出去，方便「找文字→点击」
+            ocrItems = Array.isArray(res.items) ? res.items : [];
           } else {
             ctx.log('warn', `⚠️ ddddocr OCR 不可用：${res?.error || '未知错误'}`);
           }
@@ -224,7 +249,7 @@ export function registerImageExecutors(register: RegisterFn) {
       if (resultVariable) ctx.setVariable(String(resultVariable), text);
       ctx.setVariable('_ocrText', text);
       ctx.log('success', `✅ OCR识别完成 (${usedEngine}): ${text.replace(/\s+/g, ' ').substring(0, 50)}`);
-      return { text, confidence, engine: usedEngine };
+      return { text, confidence, engine: usedEngine, items: ocrItems };
     } catch (err: any) {
       ctx.log('error', `❌ OCR识别失败: ${err.message}`);
       return { text: '', confidence: 0, error: err.message };
@@ -233,17 +258,50 @@ export function registerImageExecutors(register: RegisterFn) {
 
   register('image.findText', async (ctx) => {
     const { text, language = 'chi_sim+eng' } = ctx.config;
-    ctx.log('info', `🔎 屏幕查找文字: "${text || ''}" (语言: ${language})`);
+    ctx.log('info', `🔎 屏幕查找文字: "${text || ""}" (语言: ${language})`);
     try {
       if (!text) throw new Error('缺少要查找的文字');
+      const target = String(text);
+
+      // 优先走后端 OCR（macOS Vision / Windows ddddocr），它返回每行文字的位置；
+      // 之前的实现只认 tesseract.js，没装就返回 found:false，等于屏幕文字查找直接失效。
+      const nextApi = typeof window !== 'undefined' ? (window as any).rpaNext : undefined;
+      if (nextApi?.image?.ocr) {
+        try {
+          const shot = await captureScreenWithSize();
+          const res = await nextApi.image.ocr({ image: shot.dataUrl, language: String(language || 'chi_sim+eng') });
+          if (res?.ok && !(Array.isArray(res.items) && res.items.length > 0)) {
+            // Windows ddddocr 等引擎成功时只返回文本、不带行级坐标；继续走下面的 Tesseract 回退。
+            ctx.log('warn', '⚠️ 后端 OCR 未返回文字坐标，改用 Tesseract 查找');
+          } else if (res?.ok) {
+            const items: any[] = res.items;
+            const hit = items.find((it) => String(it?.text || '').includes(target))
+              || (/[\u4e00-\u9fa5]/.test(target)
+                ? items.find((it) => target.includes(String(it?.text || '')))
+                : undefined);
+            if (hit) {
+              // OCR 给的是图片像素坐标；点击用的是屏幕逻辑坐标，按截图缩放比换算。
+              const x = Math.round(Number(hit.x) * shot.scaleX);
+              const y = Math.round(Number(hit.y) * shot.scaleY);
+              ctx.log('success', `✅ 找到文字 "${target}"，位置 (${x}, ${y})`);
+              return { found: true, x, y };
+            }
+            ctx.log('warn', `⚠️ 屏幕中未找到文字: ${target}`);
+            return { found: false, x: 0, y: 0 };
+          }
+          ctx.log('warn', `⚠️ 后端 OCR 不可用：${res?.error || '未知错误'}`);
+        } catch (err: any) {
+          ctx.log('warn', `⚠️ 后端 OCR 失败：${err.message}`);
+        }
+      }
+
       const Tesseract = await loadTesseract();
       if (!Tesseract) {
-        ctx.log('warn', '⚠️ 屏幕文字查找需要 OCR（npm install tesseract.js），当前未安装');
+        ctx.log('warn', '⚠️ 屏幕文字查找需要 OCR（后端 image.ocr 或 npm install tesseract.js），当前未安装');
         return { found: false, x: 0, y: 0 };
       }
       const result = await Tesseract.recognize(await captureScreen(), String(language || 'chi_sim+eng'));
       const words = extractWords(result?.data || {});
-      const target = String(text);
       const hit = words.find((w) => w.text.includes(target))
         || (/[\u4e00-\u9fa5]/.test(target) ? words.find((w) => target.includes(w.text)) : undefined);
       if (hit) {

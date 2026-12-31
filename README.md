@@ -122,6 +122,79 @@ node scripts/tauri-installer.mjs --skip-build
 | `vendor/tauri-plugin-py-runtime/` | 随仓库提供的 Tauri Python 运行时插件（构建依赖） |
 | `scripts/` | 构建、打包、自测与端到端测试脚本 |
 
+### macOS 运行说明（源码构建 / 开发预览版）
+
+本分支的 macOS 支持定位为 **源码构建 / 开发预览版 macOS 支持**：在 Apple Silicon（arm64）上，用 `src-python/.venv` 里的 Python 3.12 做 Tauri 2 **debug** 构建并运行。以下内容留到下一阶段单独确认：
+
+- 正式安装包：macOS 上的 Nuitka release 加固打包尚未配置（`node scripts/tauri-build.mjs --release` 在非 Windows 上会直接报错退出）。
+- 代码签名与公证（signing / notarization）：当前 debug 产物未签名、未公证。
+- Intel（x86_64）Mac：尚未验证。
+
+当前桌面端基于 **Tauri 2**（`src-tauri/` + `src-python/`）。Windows 原有逻辑不受影响。
+
+环境：Node.js + npm、**Python 3.12**（系统自带的 `/usr/bin/python3` 多为 3.9，不满足 `requires-python >= 3.11`）、Rust/Cargo（`rustup`）。
+
+```bash
+npm install
+
+# Python 后端虚拟环境（插件会优先使用 src-python/.venv/bin/python）
+cd src-python
+uv sync --python 3.12
+cd ..
+
+# 运行 macOS / 跨平台 Python 后端测试（请用 3.12）
+cd src-python && .venv/bin/python -m unittest discover -s tests -v && cd ..
+
+# 前端引擎检查
+node scripts/run-findtext-check.mjs
+node scripts/run-flowtree-check.mjs
+
+# Tauri debug 构建（会构建前端 + cargo build，产物在 release-tauri/DictaScript-debug）
+node scripts/tauri-build.mjs
+
+# 启动 Tauri debug 壳
+./release-tauri/DictaScript-debug
+```
+
+- **已适配的 macOS 原生能力**：`AXUIElement` + `Quartz CGEvent` 原生桌面元素拾取与操作、macOS Office / PDF（`python-docx` / `textutil` / Quartz CoreText）、Vision OCR（含 `image.findText` 的 Retina 逻辑坐标换算）、系统信息（`sysctl`）、剪贴板（`pbcopy`/`pbpaste`）、系统通知（`osascript`）、进程管理（`ps`/`pgrep`/`open`）、原生文件/消息对话框、窗口枚举与激活、废纸篓删除、全屏截图（`screencapture`）、Dock 重开恢复、Chrome/Edge/Chromium 与 Python 3 路径探测。
+
+#### macOS 权限要求
+
+macOS 的隐私权限（TCC）按“发起进程”记录。debug 构建从终端启动时，系统通常把权限记在**启动它的终端应用**（如 Terminal、iTerm、Ghostty）上；若以后改为 `.app` 包启动，则需要给 DictaScript 本身授权。授权后如果仍提示无权限，请完全退出并重新打开对应应用。
+
+| 权限 | 用途 | 授权位置 |
+| --- | --- | --- |
+| 辅助功能（Accessibility） | `AXUIElement` 读取/操作桌面元素树、`CGEvent` 注入鼠标键盘、通过 System Events 激活窗口 | 系统设置 → 隐私与安全性 → 辅助功能 |
+| 屏幕录制（Screen Recording） | `screencapture` 截取其他应用窗口内容，以及基于截图的 Vision OCR / `image.findText` | 系统设置 → 隐私与安全性 → 屏幕录制 |
+| 自动化（Automation / AppleEvents） | `osascript` 控制 System Events、Finder（移到废纸篓）、Microsoft Word（转 PDF）等目标应用；首次调用时系统弹窗询问 | 系统设置 → 隐私与安全性 → 自动化 |
+
+后端提供 `uia.accessibilityStatus` 查询辅助功能授权状态，以及 `uia.openAccessibilitySettings` 直接打开辅助功能设置页。未授权时，相关命令返回带授权指引的结构化错误，而不是静默失败。
+
+#### 已知限制
+
+- 仅验证了 Apple Silicon arm64 的 debug 构建；Intel Mac、release 安装包、签名与公证均未验证（见上文范围说明）。
+- CI 目前只在 `windows-latest` 上运行 TypeScript 类型检查、FlowTree 检查和 Python 语法编译，无法覆盖 AX/Quartz、权限弹窗和系统集成；macOS 行为以本机实机记录为准。
+- debug 模式直接运行 `src-python/.venv` 里的 Python，因此运行机器必须保留该虚拟环境；PATH 上的 `python3` 若为 3.9，后端无法启动。
+- Word 转 PDF 依次尝试 LibreOffice（如已安装）、Microsoft Word（AppleScript，如已安装）和 `textutil` + CoreText 回退；回退路径生成的是按文本重新排版的 PDF，不保证与 Word 原排版一致。
+- Windows 专属组件（COM UI Automation、Win32 专用能力等）在 macOS 上返回 `unsupported_platform` 结构化错误。
+- 依赖系统权限的能力（元素操作、键鼠注入、截图/OCR、AppleScript 控制其他应用）在权限未授予时不可用。
+
+#### 实机验证记录（macOS arm64）
+
+验证环境：MacBook（Apple M5 Pro，arm64），macOS 27.0（Build 26A425），Python 3.12.16（`src-python/.venv`），Node.js 26.15.0，Rust/Cargo（`~/.cargo/bin`）。验证时本机已授予辅助功能与屏幕录制权限（`AXIsProcessTrusted()` 与 `CGPreflightScreenCaptureAccess()` 均返回 true）。
+
+| 项目 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS 兼容性测试 | `cd src-python && .venv/bin/python -m unittest discover -s tests -p 'test_macos_compat.py' -v` | 15 / 15 通过 |
+| 调度运行模式测试 | `cd src-python && .venv/bin/python -m unittest discover -s tests -p 'test_scheduler_runtime_mode.py'` | 3 / 3 通过 |
+| Python 后端全量测试 | `cd src-python && .venv/bin/python -m unittest discover -s tests -v` | 运行到 `test_backend.RecorderTests.test_recorder_captures_mouse_keyboard_hotkey` 时进程以 SIGTRAP 退出（HIToolbox `TSMGetInputSourceProperty` 在非主线程调用触发 `dispatch_assert_queue`）；此前 5 个失败均为 Windows 专用用例（`ping.exe`/`cmd.exe`、反斜杠路径、`platform == "Windows"` 等）。跳过该用例后继续运行其余 11 个用例：调度 6 个与剪贴板、桌面操作通过，其余失败/错误同样来自 Windows 专用夹具（`charmap.exe`）与断言。相同结果在拆分前的 `3fbd4fe` 上也可复现，与本次拆分无关 |
+| Windows 输入/一致性测试 | `test_desktop_input_r26.py`、`test_backend_consistency_r51.py` | 分别 26 失败 + 1 错误、2 错误，均为 Win32（`ctypes.windll`、`SendInput` 等）专用用例；`3fbd4fe` 上结果相同 |
+| TypeScript 类型检查 | `npx tsc --noEmit` | 通过 |
+| findText 检查 | `node scripts/run-findtext-check.mjs` | 7 / 7 通过 |
+| FlowTree 检查 | `node scripts/run-flowtree-check.mjs` | 96 / 96 通过 |
+| Tauri debug 构建 | `node scripts/tauri-build.mjs` | Vite 前端（3279 modules）+ `cargo build`（`dictascript v0.9.0`）成功，产物 `release-tauri/DictaScript-debug`（32.5 MB） |
+| 启动冒烟 | `./release-tauri/DictaScript-debug` | 应用进程启动，并拉起子进程 `src-python/.venv/bin/python src-python/main.py`，日志无报错；窗口枚举返回 8 个带标题窗口 |
+
 ### 浏览器插件签名私钥
 
 `build-assets/extension-key.pem` 是浏览器插件的 CRX3 私有签名密钥，已被 `.gitignore` 排除、**不在仓库里**。全新克隆后不要复用别人的密钥：

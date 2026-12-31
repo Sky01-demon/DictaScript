@@ -97,6 +97,8 @@ COMMANDS = [
     "uia.pattern",
     "uia.screenshot",
     "uia.pickAtCursor",
+    "uia.accessibilityStatus",
+    "uia.openAccessibilitySettings",
     "fs.exists",
     "fs.readFile",
     "fs.writeFile",
@@ -444,6 +446,22 @@ def uia_screenshot(element: dict | None = None, hwnd: int | None = None, save_pa
 def uia_pick_at_cursor(delay_ms: int = 3000) -> dict:
     try:
         return uia_mod.pick_at_cursor(delay_ms=delay_ms)
+    except Exception as exc:
+        raise _err(exc)
+
+
+@app.command("uia.accessibilityStatus")
+def uia_accessibility_status() -> dict:
+    try:
+        return uia_mod.accessibility_status()
+    except Exception as exc:
+        raise _err(exc)
+
+
+@app.command("uia.openAccessibilitySettings")
+def uia_open_accessibility_settings() -> dict:
+    try:
+        return uia_mod.open_accessibility_settings()
     except Exception as exc:
         raise _err(exc)
 
