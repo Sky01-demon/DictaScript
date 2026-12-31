@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Window};
+use tauri::{AppHandle, Manager, Window};
 
 /// 无边框窗口的最小化 / 最大化切换 / 关闭 / 从最小化恢复（编辑器工具栏的自绘窗口按钮用）。
 #[tauri::command]
@@ -487,6 +487,22 @@ pub fn run() {
             robot_export,
             reveal_path
         ])
-        .run(context)
-        .expect("error while running DictaScript");
+        .build(context)
+        .expect("error while building DictaScript")
+        .run(|app, event| {
+            // macOS：无边框窗口最小化后从窗口列表/CGWindowList 里彻底消失，
+            // 用户点 Dock 图标时系统发 Reopen —— 这里把窗口恢复出来，作为唯一的找回入口。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {
+                if !has_visible_windows {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (&app, event);
+        });
 }
