@@ -122,12 +122,13 @@ export function registerBrowserExecutors(register: RegisterFn) {
 
     const browser = getBrowser();
     if (browser) {
-      // Electron: open real BrowserWindow
+      // 桌面浏览器窗口：在真实浏览器中打开页面
       try {
         const { pageId, title } = await browser.open(url, ctx.config.browserKind || 'internal', {
           headless: ctx.config.headless === true,
           timeout: Number(ctx.config.timeout) || 30,
           newTab: ctx.config.newTab !== false,
+          userDataDir: ctx.config.userDataDir || '',
         });
         // 打开的页面就是本次流程当前的网页对象：后续没绑定页面的组件自动跟着它
         ctx.setPageObject?.({ pageId, title, url });
@@ -329,7 +330,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
         return { success: false, error: err.message };
       }
     }
-    ctx.log('warn', '⚠️ 下拉框选择需要 Electron 环境');
+    ctx.log('warn', '⚠️ 下拉框选择需要桌面版');
     return { success: false };
   });
 
@@ -534,7 +535,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
                 ctx.log('warn', `⚠️ 截图成功但保存失败: ${err.message}`);
               }
             } else {
-              ctx.log('warn', '⚠️ 保存截图需要 Electron 环境，仅返回截图数据');
+              ctx.log('warn', '⚠️ 保存截图需要桌面版，仅返回截图数据');
             }
           }
           ctx.log('success', `✅ 截图成功${savedPath ? ` 已保存: ${savedPath}` : ''} (${Math.round((result.dataUrl?.length || 0) / 1024)}KB)`);
@@ -548,7 +549,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
       }
     }
 
-    ctx.log('warn', '⚠️ 网页截图需要 Electron 桌面版，或先打开网页');
+    ctx.log('warn', '⚠️ 网页截图需要桌面版，或先打开网页');
     return { path: '', dataUrl: '' };
   });
 
@@ -597,7 +598,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
   reg('browser.getPages', async (ctx) => {
     const browser = getBrowser();
     if (!browser) {
-      ctx.log('warn', '⚠️ 获取网页列表需要 Electron 桌面版');
+      ctx.log('warn', '⚠️ 获取网页列表需要桌面版');
       return { pages: [], count: 0 };
     }
     const list = await browser.getPages();
@@ -805,7 +806,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
   /**
    * 下载文件：先挂好「下一个 download 事件」的监听，再点触发下载的元素
    * （选择器留空 = 只等下载，适合上一步已经点了下载按钮的场景）。
-   * 只有可接管的 Chrome/Edge 网页对象能把文件存到指定位置；内置窗口走 Electron 自己的保存对话框，这里直接说清楚。
+   * 只有可接管的 Chrome/Edge 网页对象能把文件存到指定位置；内置窗口走桌面版自己的保存对话框，这里直接说清楚。
    */
   reg('browser.download', async (ctx) => {
     const { selector, savePath } = ctx.config;
@@ -940,7 +941,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
     const variableName = String(ctx.config.variableName || 'page').trim() || 'page';
     const url = typeof ctx.config.url === 'string' ? ctx.config.url.trim() : '';
     const setActive = ctx.config.setActive !== false;
-    if (!browser) { ctx.log('warn', '⚠️ 获取网页对象需要 Electron 桌面版'); return { success: false }; }
+    if (!browser) { ctx.log('warn', '⚠️ 获取网页对象需要桌面版'); return { success: false }; }
 
     let page: PageObject | null = null;
 
@@ -1031,7 +1032,7 @@ export function registerBrowserExecutors(register: RegisterFn) {
         } catch { /* 数量只是附加信息，取不到不影响元素对象可用 */ }
       }
     } else if (!browser) {
-      ctx.log('warn', '⚠️ 获取元素对象需要在 Electron 桌面版中运行；本次仅组装元素对象，未在页面上校验');
+      ctx.log('warn', '⚠️ 获取元素对象需要在桌面版中运行；本次仅组装元素对象，未在页面上校验');
     }
 
     const obj: ElementObject = {

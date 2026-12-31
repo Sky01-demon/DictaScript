@@ -511,8 +511,10 @@ export function registerDataExecutors(register: RegisterFn) {
         ctx.log('warn', `ℹ️ 未知列表操作: ${operation}`);
         result = list;
     }
+    // 契约（见 data.ts）：增删改写回源列表，取元素/长度等只写结果变量，绝不覆盖源列表
+    const mutatingOps = ['create', 'append', 'insert', 'remove', 'set', 'sort', 'reverse', 'unique', 'merge', 'slice'];
+    if (mutatingOps.includes(operation) && listVar) ctx.setVariable(listVar, result);
     if (resultVar) ctx.setVariable(resultVar, result);
-    if (Array.isArray(result)) ctx.setVariable(resultVar || listVar, result);
     ctx.log('success', `📋 列表${operation}：${Array.isArray(result) ? result.length + ' 项' : JSON.stringify(result)?.slice(0, 80)}`);
     return { list, result };
   });
@@ -563,8 +565,9 @@ export function registerDataExecutors(register: RegisterFn) {
         ctx.log('warn', `ℹ️ 未知字典操作: ${operation}`);
         result = dict;
     }
+    const mutatingOps = ['create', 'set', 'remove', 'merge'];
+    if (mutatingOps.includes(operation) && dictVar) ctx.setVariable(dictVar, result);
     if (resultVar) ctx.setVariable(resultVar, result);
-    if (result && typeof result === 'object' && !Array.isArray(result)) ctx.setVariable(resultVar || dictVar, result);
     ctx.log('success', `📖 字典${operation}：${typeof result === 'object' ? JSON.stringify(result).slice(0, 80) : String(result)}`);
     return { dict, result };
   });

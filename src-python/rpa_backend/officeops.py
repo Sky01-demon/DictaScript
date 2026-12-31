@@ -1,6 +1,6 @@
 """办公文档自动化：PDF 提取/合并/拆分 + Word 读取/生成/转 PDF。
 
-与 Electron 版 electron/office-manager.ts 同语义、同返回字段：
+与既有桌面组件同语义、同返回字段：
 - pdf.extractText → {text, pages}
 - pdf.merge → {success, pages, path}
 - pdf.split → {success, files}
@@ -334,6 +334,9 @@ def word_to_pdf(file_path: str = "", out_path: str = "") -> dict:
         out_before = os.path.getmtime(out)
     except Exception:
         out_before = -1.0
+    from .platform_utils import IS_MACOS, IS_WINDOWS, subprocess_win_kwargs, unsupported_platform_message
+    if not IS_WINDOWS:
+        return _non_win_word_to_pdf(src, out, parent, is_macos=IS_MACOS)
     script = _word_to_pdf_script(src, out)
     ps = _ps_exe()
     try:
@@ -341,7 +344,7 @@ def word_to_pdf(file_path: str = "", out_path: str = "") -> dict:
             [ps, "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
             timeout=60,
-            creationflags=CREATE_NO_WINDOW,
+            **subprocess_win_kwargs(),
         )
     except subprocess.TimeoutExpired:
         raise OfficeError("word_to_pdf_failed", "Word 转 PDF 超时（60s）：文档可能太大或 Word 弹了对话框")
@@ -369,3 +372,199 @@ def word_to_pdf(file_path: str = "", out_path: str = "") -> dict:
     if not os.path.isfile(out):
         raise OfficeError("word_to_pdf_failed", "Word 转 PDF 结束但没找到输出文件（可能被 Word 拒绝转换）")
     return {"success": True, "path": out}
+
+
+# ==================== macOS / 跨平台 Word 扩展 ====================
+def word_append(file_path: str = "", content: str = "") -> dict:
+    """向已有 .docx 追加段落（纯 python-docx，全平台可用）。"""
+    try:
+        from docx import Document  # type: ignore
+    except Exception as exc:  # noqa: BLE001
+        raise OfficeError("driver_missing", f"Word 驱动 python-docx 未安装：{exc}")
+    path = str(file_path or "").strip().strip('"')
+    if not path or not os.path.isfile(path):
+        raise OfficeError("file_not_found", f"Word 文件不存在：{path}")
+    doc = Document(path)
+    added = 0
+    for raw in str(content or "").splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        doc.add_paragraph(line)
+        added += 1
+    doc.save(path)
+    return {"success": True, "path": path, "addedParagraphs": added}
+
+
+def word_replace(file_path: str = "", old_text: str = "", new_text: str = "", out_path: str = "") -> dict:
+    """在 .docx 的段落和表格单元格中批量替换文本（纯 python-docx，全平台可用）。"""
+    try:
+        from docx import Document  # type: ignore
+    except Exception as exc:  # noqa: BLE001
+        raise OfficeError("driver_missing", f"Word 驱动 python-docx 未安装：{exc}")
+    path = str(file_path or "").strip().strip('"')
+    if not path or not os.path.isfile(path):
+        raise OfficeError("file_not_found", f"Word 文件不存在：{path}")
+    target_old = str(old_text or "")
+    target_new = str(new_text or "")
+    if not target_old:
+        raise OfficeError("invalid_args", "缺少要替换的源文本")
+    doc = Document(path)
+    count = 0
+    for p in doc.paragraphs:
+        if target_old in p.text:
+            count += p.text.count(target_old)
+            p.text = p.text.replace(target_old, target_new)
+    for tbl in doc.tables:
+        for row in tbl.rows:
+            for cell in row.cells:
+                if target_old in cell.text:
+                    count += cell.text.count(target_old)
+                    cell.text = cell.text.replace(target_old, target_new)
+    save_to = str(out_path or "").strip().strip('"') or path
+    parent = os.path.dirname(os.path.abspath(save_to))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    doc.save(save_to)
+    return {"success": True, "path": save_to, "replacements": count}
+
+
+def word_read_tables(file_path: str = "") -> dict:
+    """提取 .docx 中所有表格的二维文本数组（纯 python-docx，全平台可用）。"""
+    try:
+        from docx import Document  # type: ignore
+    except Exception as exc:  # noqa: BLE001
+        raise OfficeError("driver_missing", f"Word 驱动 python-docx 未安装：{exc}")
+    path = str(file_path or "").strip().strip('"')
+    if not path or not os.path.isfile(path):
+        raise OfficeError("file_not_found", f"Word 文件不存在：{path}")
+    doc = Document(path)
+    tables = []
+    for tbl in doc.tables:
+        rows = [[cell.text.strip() for cell in row.cells] for row in tbl.rows]
+        tables.append(rows)
+    return {"success": True, "tables": tables, "count": len(tables)}
+
+
+def word_convert(file_path: str = "", target_format: str = "txt", out_path: str = "") -> dict:
+    """使用 macOS 原生 textutil 将 .doc/.docx 转换为 txt / html / rtf。"""
+    from .platform_utils import IS_MACOS
+    path = str(file_path or "").strip().strip('"')
+    if not path or not os.path.isfile(path):
+        raise OfficeError("file_not_found", f"Word 文件不存在：{path}")
+    fmt = str(target_format or "txt").lower().lstrip(".")
+    if fmt not in ("txt", "html", "rtf"):
+        raise OfficeError("invalid_args", f"不支持的转换格式：{fmt}（可选 txt / html / rtf）")
+    src = os.path.abspath(path)
+    out = str(out_path or "").strip().strip('"')
+    out = os.path.abspath(out) if out else os.path.splitext(src)[0] + f".{fmt}"
+    parent = os.path.dirname(out)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    textutil = shutil.which("textutil") or ("/usr/bin/textutil" if os.path.isfile("/usr/bin/textutil") else None)
+    if IS_MACOS and textutil:
+        proc = subprocess.run([textutil, "-convert", fmt, "-output", out, src], capture_output=True, timeout=30)
+        if proc.returncode == 0 and os.path.isfile(out):
+            return {"success": True, "path": out, "format": fmt, "method": "textutil"}
+        raise OfficeError("word_convert_failed", f"textutil 转换失败：{proc.stderr.decode('utf-8', 'replace')}")
+    raise OfficeError("unsupported_platform", f"当前系统未提供 {fmt} 转换工具")
+
+
+def _mac_render_text_to_pdf(text: str, out_pdf: str) -> None:
+    """使用 macOS 原生 Quartz + CoreText 将文档正文渲染为多页 A4 PDF（无外部依赖）。"""
+    import CoreText  # type: ignore
+    import Foundation  # type: ignore
+    import Quartz  # type: ignore
+
+    url = Foundation.NSURL.fileURLWithPath_(out_pdf)
+    media_box = Quartz.CGRectMake(0.0, 0.0, 595.0, 842.0)  # A4
+    ctx = Quartz.CGPDFContextCreateWithURL(url, media_box, None)
+    if ctx is None:
+        raise OfficeError("word_to_pdf_failed", f"无法创建 PDF 上下文：{out_pdf}")
+    body = text if text.strip() else " "
+    attr_str = Foundation.NSAttributedString.alloc().initWithString_(body)
+    framesetter = CoreText.CTFramesetterCreateWithAttributedString(attr_str)
+    margin = 54.0
+    idx = 0
+    total_len = len(body)
+    try:
+        while idx < total_len:
+            Quartz.CGPDFContextBeginPage(ctx, None)
+            rect_path = Quartz.CGPathCreateWithRect(
+                Quartz.CGRectMake(margin, margin, 595.0 - 2 * margin, 842.0 - 2 * margin),
+                None,
+            )
+            frame = CoreText.CTFramesetterCreateFrame(framesetter, Foundation.CFRange(idx, 0), rect_path, None)
+            CoreText.CTFrameDraw(frame, ctx)
+            vis = CoreText.CTFrameGetVisibleStringRange(frame)
+            Quartz.CGPDFContextEndPage(ctx)
+            if vis.length <= 0:
+                break
+            idx += vis.length
+    finally:
+        Quartz.CGPDFContextClose(ctx)
+
+
+def _mac_word_to_pdf(src: str, out: str) -> dict:
+    """macOS 原生 Word 转 PDF：优先 Microsoft Word AppleScript，回退 textutil + Quartz/CoreText。"""
+    from .platform_utils import escape_applescript_string, run_osascript
+
+    if os.path.isdir("/Applications/Microsoft Word.app"):
+        s_esc = escape_applescript_string(src)
+        o_esc = escape_applescript_string(out)
+        script = "\n".join([
+            'tell application "Microsoft Word"',
+            f'  open POSIX file "{s_esc}"',
+            f'  save as active document file name "{o_esc}" file format format PDF',
+            '  close active document saving no',
+            'end tell',
+        ])
+        rc, _, _ = run_osascript(script, timeout=45)
+        if rc == 0 and os.path.isfile(out) and os.path.getsize(out) > 0:
+            return {"success": True, "path": out, "method": "microsoft_word_applescript"}
+
+    text = ""
+    textutil = shutil.which("textutil") or ("/usr/bin/textutil" if os.path.isfile("/usr/bin/textutil") else None)
+    if textutil:
+        proc = subprocess.run([textutil, "-convert", "txt", "-stdout", src], capture_output=True, timeout=30)
+        if proc.returncode == 0:
+            text = proc.stdout.decode("utf-8", errors="replace")
+    if not text.strip() and src.lower().endswith(".docx"):
+        try:
+            text = word_extract_text(src, "text").get("content", "")
+        except OfficeError as exc:
+            raise OfficeError("word_to_pdf_failed", f"读取 Word 失败，无法转 PDF：{exc.message}")
+    try:
+        _mac_render_text_to_pdf(text, out)
+        if os.path.isfile(out) and os.path.getsize(out) > 0:
+            return {"success": True, "path": out, "method": "macos_quartz_coretext"}
+    except OfficeError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise OfficeError("word_to_pdf_failed", f"macOS 原生 PDF 渲染失败：{exc}")
+    raise OfficeError("word_to_pdf_failed", "未能生成 PDF 文件")
+
+
+def _non_win_word_to_pdf(src: str, out: str, parent: str, is_macos: bool) -> dict:
+    from .platform_utils import unsupported_platform_message
+
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice and os.path.isfile("/Applications/LibreOffice.app/Contents/MacOS/soffice"):
+        soffice = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+    if soffice:
+        try:
+            proc = subprocess.run(
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", parent or os.path.dirname(src), src],
+                capture_output=True,
+                timeout=60,
+            )
+            generated_pdf = os.path.join(parent or os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + ".pdf")
+            if proc.returncode == 0 and os.path.isfile(generated_pdf):
+                if os.path.abspath(generated_pdf) != os.path.abspath(out):
+                    shutil.move(generated_pdf, out)
+                return {"success": True, "path": out, "method": "libreoffice"}
+        except Exception as exc:  # noqa: BLE001
+            raise OfficeError("word_to_pdf_failed", f"LibreOffice Word 转 PDF 失败：{exc}")
+    if is_macos:
+        return _mac_word_to_pdf(src, out)
+    raise OfficeError("unsupported_platform", unsupported_platform_message("Word 转 PDF（可安装 LibreOffice 自动支持）"))

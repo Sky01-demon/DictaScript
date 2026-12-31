@@ -113,7 +113,13 @@ const ActivityPalette: React.FC = () => {
 
       <div className="side-foot rpa-help">
         {tauri
-          ? `全部 ${visibleActivityCount} 个组件已迁移到 Next；外部 Edge/Chrome 登录态拾取可用（无需插件）`
+          ? (
+            <>
+              全部 {visibleActivityCount} 个组件已迁移到 Next；<br />
+              外部 Edge/Chrome 登录态拾取<br />
+              可用（无需插件）
+            </>
+          )
           : (editMode === 'list' ? '拖到清单里想插的位置，或双击加到末尾' : '拖到画布上，会自动接在流程末尾')}
       </div>
     </div>

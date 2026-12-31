@@ -133,13 +133,13 @@ export function registerFlowExecutors(register: RegisterFn) {
         return null;
       })();
       if (json === null) {
-        ctx.log('error', '❌ 读取子流程需要 Electron 环境');
-        return { success: false, error: '读取子流程需要 Electron 环境' };
+        ctx.log('error', '❌ 读取子流程需要桌面版');
+        return { success: false, error: '读取子流程需要桌面版' };
       }
 
       const flow = JSON.parse(json);
       // 注意：这里必须用静态 import 引入引擎，不能用 require ——
-      // 渲染进程是 ESM 打包产物，`require` 在浏览器/Electron 渲染端根本不存在，
+      // 渲染进程是 ESM 打包产物，`require` 在浏览器/桌面渲染端根本不存在，
       // 一调「调用子流程」就会抛 "require is not defined"（自测在 Node 里跑所以一直没暴露）。
       const { WorkflowEngine } = await import('../../engines/execution-engine');
 
@@ -149,16 +149,38 @@ export function registerFlowExecutors(register: RegisterFn) {
         if (v !== undefined) subVars[name] = v;
       });
 
+      const declaredVars = Array.isArray(flow.variables) ? flow.variables : [];
+      const varMap = new Map<string, any>();
+      for (const v of declaredVars) {
+        if (v && typeof v.name === 'string' && v.name.trim()) varMap.set(v.name, { ...v, name: v.name });
+      }
+      for (const [name, defaultValue] of Object.entries(subVars)) {
+        const prev = varMap.get(name);
+        varMap.set(name, { name, type: prev?.type || 'string', defaultValue });
+      }
+
       const engine = new WorkflowEngine();
       engine.load(
         flow.nodes || [],
         flow.edges || [],
-        Object.entries(subVars).map(([name, defaultValue]) => ({ name, type: 'string' as const, defaultValue })),
+        Array.from(varMap.values()),
         // 子流程沿用主流程的元素库（元素对象引用在子流程里同样生效），
         // 子流程文件自带 elements 时以子流程为准
         flow.elements && flow.elements.length ? flow.elements : ctx.elements || [],
       );
-      await engine.run({ onLog: (level: any, message: any) => ctx.log(level, `[子流程] ${message}`) });
+      // 父流程停止会 abort 当前节点的 signal，把子引擎挂到同一信号上，停止后不再继续跑子流程后续节点
+      const parentSignal = ctx.abortSignal;
+      const onParentAbort = () => engine.stop();
+      if (parentSignal) parentSignal.addEventListener('abort', onParentAbort, { once: true });
+      try {
+        if (parentSignal?.aborted) {
+          ctx.log('info', '⏹️ 子流程已停止（调用前收到停止信号）');
+          return { success: false, cancelled: true, error: '子流程已停止' };
+        }
+        await engine.run({ onLog: (level: any, message: any) => ctx.log(level, `[子流程] ${message}`) });
+      } finally {
+        parentSignal?.removeEventListener('abort', onParentAbort);
+      }
 
       const mapped: Record<string, any> = {};
       String(outputVars || '').split(',').map((m: string) => m.trim()).filter(Boolean).forEach((mapping: string) => {
@@ -170,6 +192,10 @@ export function registerFlowExecutors(register: RegisterFn) {
         }
       });
 
+      if (engine.wasStopped() || parentSignal?.aborted) {
+        ctx.log('info', '⏹️ 子流程已停止');
+        return { success: false, cancelled: true, error: '子流程已停止', result: mapped };
+      }
       ctx.log('success', `✅ 子流程执行完成`);
       return { success: true, result: mapped };
     } catch (err: any) {

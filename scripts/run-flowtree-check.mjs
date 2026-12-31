@@ -16,8 +16,6 @@ await build({
   format: 'cjs',
   outfile,
   external: ['node-cron', 'playwright', 'playwright-core'],
-  // 和 selftest 一样：electron 换成空实现，普通 Node 里就能跑
-  alias: { electron: path.join(here, 'electron-stub.cjs') },
   logLevel: 'silent',
 });
 

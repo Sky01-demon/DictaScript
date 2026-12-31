@@ -21,7 +21,7 @@
 ## 依赖许可元数据
 
 - `python-packages.csv`：当前构建 venv 中 83 个 Python distribution 的名称、版本、许可元数据与主页。
-- `npm-packages.csv`：`package-lock.json` 的 872 个包条目（含 268 个 production、592 个 development、12 个 optional），含许可字段与 resolved 地址。
+- `npm-packages.csv`：`package-lock.json` 的 468 个包条目（含 268 个 production、188 个 development、12 个 optional），含许可字段与 resolved 地址。
 - `rust-packages.csv`：`cargo metadata` 中当前 Windows GNU 目标的 234 个 registry/git 依赖 crate 的版本、SPDX 许可表达式、仓库与来源。
 
 这些 CSV 是依赖元数据快照，不替代各发行包内的许可证原文；CSV 中的空值也不代表没有许可。Python 包许可文件通常位于 `*.dist-info/licenses/`，npm 包许可文件通常位于各包的 `LICENSE*`，Rust crate 许可可在其仓库或 crate 包内找到。依赖版本以 `package-lock.json`、Python 环境及 `Cargo.lock` 为准。

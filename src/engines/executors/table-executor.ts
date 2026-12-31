@@ -298,7 +298,7 @@ export function registerTableExecutors(register: RegisterFn) {
       content = toCsv(rowsData, ',', true) + '\r\n';
     }
     if (!api?.writeFile) {
-      ctx.log('warn', 'ℹ️ 导出数据表需要 Electron 环境（无桌面版时数据仍保留在变量里）');
+      ctx.log('warn', 'ℹ️ 导出数据表需要桌面版（当前环境不可用，数据仍保留在变量里）');
       return { filePath, rows: rowsData.length };
     }
     const res = await api.writeFile(filePath, content, { encoding, mode: 'overwrite' });

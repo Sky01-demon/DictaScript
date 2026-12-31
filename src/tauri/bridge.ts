@@ -7,7 +7,7 @@
  *    不再假装成功，也不抛不可读的 TypeError。
  *  - window.rpaNext：新能力（UIA 元素自动化、窗口、全局录制、AI），供新组件与编辑器 AI 助手使用。
  *
- * 在 Electron 或纯浏览器预览里调用 installTauriBridge() 是空操作。
+ * 在非 Tauri 环境（例如纯浏览器预览）里调用 installTauriBridge() 是空操作。
  */
 import { isTauriRuntime } from '../utils/runtime';
 import { prepareDesktopDrag } from '../utils/desktop-drag';
@@ -149,6 +149,7 @@ export function installTauriBridge(): void {
       headless: opts?.headless === true,
       timeout: Number(opts?.timeout) || 30,
       newTab: opts?.newTab !== false,
+      userDataDir: String(opts?.userDataDir || ''),
     }, { timeoutMs: Math.max(90000, (Number(opts?.timeout) || 30) * 1000 + 30000) }),
     navigate: (pageId: string, url: string, waitUntil?: string) => py('browser.navigate', { pageId, url, waitUntil: waitUntil || 'load' }, { timeoutMs: 90000 }),
     click: (pageId: string, selector: string, clickType?: string, selectorType?: string, index?: number, frameSel?: string) =>
@@ -500,9 +501,9 @@ export function installTauriBridge(): void {
         };
       },
       log: (line: string) => native('robot_log', { opts: { line: String(line ?? '') } }).catch(() => {}),
-      finished: async (ok: boolean, message?: string) => {
+      finished: async (ok: boolean, message?: string, cancelled?: boolean) => {
         try {
-          await native('robot_finished', { opts: { success: !!ok, message: String(message ?? '') } });
+          await native('robot_finished', { opts: { success: !!ok, message: String(message ?? ''), cancelled: !!cancelled } });
         } catch { /* 运行器收尾失败不影响窗口状态 */ }
       },
     },

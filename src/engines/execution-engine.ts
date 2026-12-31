@@ -106,10 +106,17 @@ export class WorkflowEngine {
     const adjacency = new Map<string, string[]>();
     const edgeMap = new Map<string, Edge>();
 
+    // 按源节点单次建立出边索引，避免每个节点都扫描一遍全部连线（O(V×E) → O(V+E)）。
+    // 只给真实存在的节点建列表（与原实现忽略未知源连线一致），并保留连线输入顺序和重复边。
+    for (const node of nodes) edgesBySource.set(node.id, []);
+    for (const edge of edges) {
+      const outgoingEdges = edgesBySource.get(edge.source);
+      if (outgoingEdges) outgoingEdges.push(edge);
+    }
+
     // Build executable nodes
     for (const node of nodes) {
-      const outgoingEdges = edges.filter(e => e.source === node.id);
-      edgesBySource.set(node.id, outgoingEdges);
+      const outgoingEdges = edgesBySource.get(node.id) || [];
 
       // Determine source handles (for conditional branching)
       const sourceHandles = [...new Set(outgoingEdges.map(e => e.sourceHandle || 'default'))];
@@ -248,17 +255,21 @@ export class WorkflowEngine {
     const exeNode = plan.nodes.get(nodeId);
     if (!exeNode) return;
 
-    // 「禁用节点」：跳过它本身，但保持流程继续 —— 顺着第一条出边走，
+    // 「禁用节点」：跳过它本身，普通节点继续后面的步骤，容器只沿「结束后继续」出口继续；
     // 用户临时排掉某一步（比如调试时不要发邮件）不用反复删节点再连回来。
     if (options.disabledNodeIds?.has(nodeId) && exeNode.activityType !== 'start') {
       options.onLog?.('warn', `⏭️ 已跳过（节点被禁用）: ${exeNode.label}`, nodeId);
       const childVisited = new Set([...visited, nodeId]);
-      // 分支类节点的出口含义不确定，禁用它时只看默认出边，避免跑到「失败分支」里
       const outs = (plan.edgesBySource.get(nodeId) || []);
-      // 分支类节点（条件 / 循环 / 异常处理）被禁用 = 整个块都不跑：跳到块后面的步骤，
-      // 而不是随便走第一条出边（那样会把循环体当成普通步骤跑一遍）
-      const skipHandle = CONTAINER_TYPES.has(exeNode.activityType) ? 'done' : 'default';
-      const nextEdge = outs.find(e => (e.sourceHandle || 'default') === skipHandle) || outs[0];
+      // 分支类节点（条件 / 循环 / 异常处理）被禁用 = 整个块都不跑：只跳到块后面的 done 步骤。
+      // 没有 done 就说明这一段到此结束，绝不能 fallback 到 outs[0]（那会跑进循环体/分支）。
+      if (CONTAINER_TYPES.has(exeNode.activityType)) {
+        const doneEdge = outs.find(e => (e.sourceHandle || 'default') === 'done');
+        if (doneEdge) await this.executeFromNode(doneEdge.target, childVisited, options);
+        return;
+      }
+      // 普通非容器节点保留原有跳过逻辑：沿 default 出口，没有默认出口时回退第一条出边。
+      const nextEdge = outs.find(e => (e.sourceHandle || 'default') === 'default') || outs[0];
       if (nextEdge) await this.executeFromNode(nextEdge.target, childVisited, options);
       return;
     }
@@ -746,6 +757,9 @@ export class WorkflowEngine {
     this.pauseAnnounced = false;
     this.pauseResolve?.();
     this.pauseResolve = null;
+    // 断点/单步停住的是 waitForStep 的 stepResolve（并非 pause() 的 pauseResolve），继续时必须一并解开
+    this.stepResolve?.();
+    this.stepResolve = null;
   }
 
   private waitWhilePaused(options: EngineOptions): Promise<void> {

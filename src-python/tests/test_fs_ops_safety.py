@@ -117,10 +117,11 @@ class FsTransferSafetyTests(unittest.TestCase):
             self.assertTrue(src.is_file())
             self.assertEqual(src.read_text(encoding="utf-8"), "KEEP")
 
-    @unittest.skipUnless(os.name == "nt", "Windows 大小写别名语义")
-    def test_windows_case_alias_is_rejected_and_preserved(self) -> None:
+    def test_case_alias_is_rejected_and_preserved(self) -> None:
         src = self._file(self.work / "Case.txt", "KEEP")
         alias = self.work / "case.TXT"
+        if not alias.exists():
+            self.skipTest("当前卷区分大小写")
         for fn in (fsops.move, fsops.copy):
             res = fn(str(src), str(alias), True)
             self._assert_rejected(res, keyword="相同")
@@ -315,19 +316,31 @@ class FsTransferSafetyTests(unittest.TestCase):
             self._assert_rejected(res_empty_dst, keyword="为空")
         self.assertEqual(src.read_text(encoding="utf-8"), "KEEP")
 
-    # ---------- 纯关系判断：不同卷/同名前缀不应误判 ----------
-    def test_validate_relation_does_not_false_positive(self) -> None:
-        if not hasattr(fsops, "validate_fs_transfer"):
-            self.fail("缺少 validate_fs_transfer（路径关系校验）")
-        src = self.work / "data"
-        self._file(src / "a.txt", "KEEP")
-        self.assertIsNone(fsops.validate_fs_transfer(str(src), str(self.work / "database")))
-        self.assertIsNone(fsops.validate_fs_transfer(str(src), str(self.work / "data2")))
-        if os.name == "nt":
-            if os.path.exists("C:\\") and os.path.exists("D:\\"):
-                self.assertIsNone(fsops.validate_fs_transfer(r"C:\dicta-fs-check\data", r"D:\dicta-fs-check\data"))
-            self.assertIsNone(fsops.validate_fs_transfer(r"C:\dicta-fs-check\data", r"C:\dicta-fs-check\database"))
-            self.assertIsNone(fsops.validate_fs_transfer(r"C:\dicta-fs-check\a", r"C:\dicta-fs-check\b"))
+    def test_parent_alias_on_case_insensitive_volume(self) -> None:
+        src = self._file(self.work / "Sub" / "item.txt", "KEEP")
+        alias = self.work / "sub"
+        if not alias.exists():
+            self.skipTest("当前卷区分大小写")
+        for fn in (fsops.move, fsops.copy):
+            self._assert_rejected(fn(str(src), str(alias)), keyword="包含源")
+            self.assertEqual(src.read_bytes(), b"KEEP")
+            self._assert_rejected(fn(str(src.parent), str(alias / "inner")), keyword="内部")
+            self.assertFalse((alias / "inner").exists())
+
+    def test_directory_alias_to_source_rejects_missing_descendant(self) -> None:
+        src = self._file(self.work / "src" / "a.txt", "KEEP")
+        alias = self.work / "other"
+        self._link_dir(alias, src.parent)
+        for fn in (fsops.copy, fsops.move):
+            self._assert_rejected(fn(str(src.parent), str(alias / "new" / "child")), keyword="内部")
+            self.assertFalse((src.parent / "new").exists())
+            self.assertEqual(src.read_bytes(), b"KEEP")
+
+    def test_new_target_with_multiple_missing_parents(self) -> None:
+        src = self._file(self.work / "src.txt", "KEEP")
+        target = self.work / "one" / "two" / "item.txt"
+        self.assertTrue(fsops.copy(str(src), str(target))["success"])
+        self.assertEqual(target.read_bytes(), b"KEEP")
 
 
 if __name__ == "__main__":

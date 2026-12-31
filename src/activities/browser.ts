@@ -174,7 +174,7 @@ export const browserActivities: ActivityDefinition[] = [
       { name: 'timeout', label: '超时时间(秒)', type: 'number', defaultValue: 30, group: '高级设置' },
       { name: 'newTab', label: '新标签页打开', type: 'boolean', defaultValue: true, description: '关闭时复用已有的同类页面直接导航', group: '高级设置' },
       { name: 'proxy', label: '代理地址', type: 'string', placeholder: '如 http://127.0.0.1:7890，可带账号 http://user:pass@host:port', description: '仅对新启动的 Chrome/Edge 生效；内置窗口只支持不带账号密码的代理', group: '高级设置' },
-      { name: 'userDataDir', label: '独立用户目录', type: 'string', placeholder: '如 D:\\rpa-profile\\taobao，留空=临时会话', description: 'Chrome/Edge 专用：填一个空文件夹路径，登录一次后 cookie 永久保存（带登录态自动化）', group: '高级设置' },
+      { name: 'userDataDir', label: '独立用户目录', type: 'string', placeholder: '如 D:\\rpa-profile\\taobao，留空=默认共享配置目录', description: 'Chrome/Edge 专用：填写后把登录态（cookie/localStorage）持久化到该目录，不同目录相互隔离；留空沿用默认共享配置目录', group: '高级设置' },
     ],
     outputs: [
       { name: 'pageId', label: '页面ID', type: 'string' },

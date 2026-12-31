@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  // electron/smart-locator.ts
+  // browser-extension/src/smart-locator.ts
   function __rpaSmartLocators(el) {
     const doc = el.ownerDocument || (typeof document !== "undefined" ? document : null);
     if (!el || el.nodeType !== 1 || !doc) return null;

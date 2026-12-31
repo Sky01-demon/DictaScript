@@ -97,6 +97,8 @@ COMMANDS = [
     "uia.pattern",
     "uia.screenshot",
     "uia.pickAtCursor",
+    "uia.accessibilityStatus",
+    "uia.openAccessibilitySettings",
     "fs.exists",
     "fs.readFile",
     "fs.writeFile",
@@ -444,6 +446,22 @@ def uia_screenshot(element: dict | None = None, hwnd: int | None = None, save_pa
 def uia_pick_at_cursor(delay_ms: int = 3000) -> dict:
     try:
         return uia_mod.pick_at_cursor(delay_ms=delay_ms)
+    except Exception as exc:
+        raise _err(exc)
+
+
+@app.command("uia.accessibilityStatus")
+def uia_accessibility_status() -> dict:
+    try:
+        return uia_mod.accessibility_status()
+    except Exception as exc:
+        raise _err(exc)
+
+
+@app.command("uia.openAccessibilitySettings")
+def uia_open_accessibility_settings() -> dict:
+    try:
+        return uia_mod.open_accessibility_settings()
     except Exception as exc:
         raise _err(exc)
 
@@ -934,11 +952,11 @@ def desktop_window(action: str = "maximize", title: str = "") -> dict:
         raise _err(exc)
 
 
-# ==================== browser（Playwright；替代 Electron 的 browser:* IPC） ====================
+# ==================== browser（Playwright；对应桌面桥接的 browser:* 命令） ====================
 @app.command("browser.open")
-def browser_open(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
+def browser_open(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True, user_data_dir: str = "") -> dict:
     try:
-        return browser_mod.open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab)
+        return browser_mod.open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab, user_data_dir=user_data_dir)
     except Exception as exc:
         raise _err(exc)
 

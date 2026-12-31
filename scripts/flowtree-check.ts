@@ -403,6 +403,135 @@ async function main() {
     check('保存的禁用循环节点：走 done 出口，不进入循环体', lr.order.join() === 'start,after', lr.order.join());
   }
 
+  // ───────────────────── 禁用容器出口语义 ─────────────────────
+  console.log('\n[8a] 禁用容器出口语义（六类容器）');
+  {
+    // 独立容器回归助手：必须捕获异常并读取真实日志，避免执行异常后空顺序造成假绿。
+    async function runContainerTrace(nodes: Node[], edges: Edge[], opts: any = {}) {
+      const engine = new WorkflowEngine();
+      engine.load(nodes, edges, [], []);
+      const order: string[] = [];
+      const logs: string[] = [];
+      let error: any = null;
+      try {
+        await engine.run({ ...opts, onNodeStart: (id) => order.push(id), onLog: (_level, message) => logs.push(String(message)) });
+      } catch (e: any) { error = e; }
+      return { order, logs, error };
+    }
+    const skipLogged = (logs: string[], label: string) => logs.some(m => m.includes('已跳过') && m.includes(label));
+    const containerCases = [
+      {
+        name: '条件判断', type: 'flow.condition', config: { condition: '1 > 0' },
+        branches: [{ target: 'b_true', handle: 'true' }, { target: 'b_false', handle: 'false' }],
+      },
+      {
+        name: 'For 循环', type: 'flow.for', config: { count: '2' },
+        branches: [{ target: 'b_loop', handle: 'loop' }],
+      },
+      {
+        name: '遍历', type: 'flow.forEach', config: { list: 'a,b' },
+        branches: [{ target: 'b_loop', handle: 'loop' }],
+      },
+      {
+        name: 'While 循环', type: 'flow.while', config: { condition: 'true' },
+        branches: [{ target: 'b_loop', handle: 'loop' }],
+      },
+      {
+        name: '异常处理', type: 'flow.try',
+        branches: [
+          { target: 'b_try', handle: 'try' }, { target: 'b_catch', handle: 'catch' }, { target: 'b_fin', handle: 'finally' },
+        ],
+      },
+      {
+        name: '重试', type: 'flow.retry', config: { times: '2' },
+        branches: [{ target: 'b_try', handle: 'try' }, { target: 'b_catch', handle: 'catch' }],
+      },
+    ] as const;
+
+    for (const spec of containerCases) {
+      const label = `[${spec.name}]`;
+      const branchNodes = spec.branches.map(b => node(b.target, `noop.${b.target}`));
+      const makeNodes = (disabled: boolean) => [
+        node('start', 'start'), node('c', spec.type, { ...(('config' in spec && spec.config) || {}) }, disabled),
+        ...branchNodes, node('after', 'noop.after'),
+      ];
+      const branchEdges = (branches: ReadonlyArray<{ target: string; handle: string }>) =>
+        branches.map(b => edge('c', b.target, b.handle));
+
+      // 无 done：保存禁用（并覆盖出边两种顺序）与本次临时禁用；都不能用 outs[0] 进入分支
+      const branchOrders = spec.branches.length > 1 ? [spec.branches, [...spec.branches].reverse()] : [spec.branches];
+      for (const branches of branchOrders) {
+        const orderName = branches.map(b => b.handle).join('/');
+        const edges = [edge('start', 'c'), ...branchEdges(branches)];
+        const r = await runContainerTrace(makeNodes(true), edges);
+        check(`${label} 禁用且无 done（出边顺序 ${orderName}）：不沿第一条分支执行，本段结束`,
+          !r.error && r.order.join() === 'start' && skipLogged(r.logs, 'c'),
+          `error=${r.error?.message || 'none'} order=${r.order.join()} logs=${r.logs.join(' | ')}`);
+      }
+      {
+        const edges = [edge('start', 'c'), ...branchEdges(spec.branches)];
+        const r = await runContainerTrace(makeNodes(false), edges, { disabledNodeIds: new Set(['c']) });
+        check(`${label} 本次临时禁用且无 done：同样不进入任何分支`,
+          !r.error && r.order.join() === 'start' && skipLogged(r.logs, 'c'),
+          `error=${r.error?.message || 'none'} order=${r.order.join()} logs=${r.logs.join(' | ')}`);
+      }
+
+      // 有 done：保存禁用（done 在最后 / done 在最前且分支反序）与临时禁用，都只走 done
+      const doneOrderCases = [
+        { tag: 'done 在最后', branches: spec.branches, doneFirst: false, saved: true },
+        { tag: 'done 在最前且分支反序', branches: [...spec.branches].reverse(), doneFirst: true, saved: true },
+        { tag: '本次临时禁用', branches: spec.branches, doneFirst: false, saved: false },
+      ];
+      for (const dc of doneOrderCases) {
+        const edges = [
+          edge('start', 'c'),
+          ...(dc.doneFirst ? [edge('c', 'after', 'done')] : []),
+          ...branchEdges(dc.branches),
+          ...(!dc.doneFirst ? [edge('c', 'after', 'done')] : []),
+        ];
+        const r = await runContainerTrace(makeNodes(dc.saved), edges, dc.saved ? {} : { disabledNodeIds: new Set(['c']) });
+        check(`${label} 禁用且 ${dc.tag}：仍只走 done 到 after，不进入任何分支`,
+          !r.error && r.order.join() === 'start,after' && skipLogged(r.logs, 'c'),
+          `error=${r.error?.message || 'none'} order=${r.order.join()} logs=${r.logs.join(' | ')}`);
+      }
+
+      // 嵌套：外层正常条件块包含一个禁用的内层容器（内层无 done），内层段结束后外层继续走自己的 done
+      {
+        const nestedNodes = [
+          node('start', 'start'),
+          node('outer', 'flow.condition', { condition: '1 > 0' }),
+          node('inner', spec.type, { ...(('config' in spec && spec.config) || {}) }, true),
+          ...spec.branches.map(b => node(b.target, `noop.${b.target}`)),
+          node('after', 'noop.after'),
+        ];
+        const nestedEdges = [
+          edge('start', 'outer'), edge('outer', 'inner', 'true'),
+          ...spec.branches.map(b => edge('inner', b.target, b.handle)),
+          edge('outer', 'after', 'done'),
+        ];
+        const r = await runContainerTrace(nestedNodes, nestedEdges);
+        check(`${label} 嵌套：内层禁用无 done 不执行其分支，外层仍继续到 after`,
+          !r.error && r.order.join() === 'start,outer,after' && skipLogged(r.logs, 'inner'),
+          `error=${r.error?.message || 'none'} order=${r.order.join()} logs=${r.logs.join(' | ')}`);
+      }
+    }
+
+    // 普通节点原有跳过逻辑不变：沿默认出边继续；没有默认出边时仍 fallback 第一条出边
+    {
+      const edgeCases = [
+        { name: '默认出边', edges: [edge('start', 'a'), edge('a', 'b')] },
+        { name: '无默认出边 fallback', edges: [edge('start', 'a'), edge('a', 'b', 'custom')] },
+      ];
+      for (const ec of edgeCases) {
+        const nodes = [node('start', 'start'), node('a', 'noop.a', {}, true), node('b', 'noop.b')];
+        const r = await runContainerTrace(nodes, ec.edges);
+        check(`普通节点禁用（${ec.name}）：原有跳过逻辑仍继续到下一步`,
+          !r.error && r.order.join() === 'start,b' && skipLogged(r.logs, 'a'),
+          `error=${r.error?.message || 'none'} order=${r.order.join()} logs=${r.logs.join(' | ')}`);
+      }
+    }
+  }
+
   // ───────────────────── 禁用节点校验 ─────────────────────
   console.log('\n[9] 禁用节点校验');
   {
@@ -430,6 +559,67 @@ async function main() {
     check('主流程一条竖线', pos.start.x === pos.a.x && pos.a.x === pos.loop.x && pos.loop.x === pos.b.x && pos.start.y < pos.a.y && pos.a.y < pos.loop.y);
     check('循环体缩进到右边、紧跟在循环下面', pos.x.x === pos.loop.x + 300 && pos.x.y === pos.loop.y + 120, JSON.stringify(pos));
     check('块后面的步骤排在整块的下面，不重叠', pos.b.y > pos.x.y && pos.b.y >= pos.x.y + 120, JSON.stringify(pos));
+  }
+
+  // ─────────────────── 执行计划构建索引 ───────────────────
+  console.log('\n[11] 执行计划构建索引');
+  {
+    const nodes = [
+      node('start', 'start'),
+      node('c', 'flow.condition', { condition: '1 > 0' }),
+      node('t', 'noop.t'),
+      node('f', 'noop.f'),
+      node('tail', 'noop.tail'),
+      node('isolated', 'noop.isolated'),
+    ];
+    const rawEdges: Edge[] = [
+      edge('start', 'c'),
+      { ...edge('c', 't', 'true'), id: 'dup-true-1' } as Edge,
+      { ...edge('c', 't', 'true'), id: 'dup-true-2' } as Edge,
+      edge('c', 'f', 'false'),
+      edge('c', 'tail', 'done'),
+      edge('t', 'tail'),
+      edge('f', 'tail'),
+    ];
+    let sourceReads = 0;
+    const edges = rawEdges.map((e) => new Proxy(e, {
+      get(target, prop, receiver) {
+        if (prop === 'source') sourceReads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+    }));
+    const engine = new WorkflowEngine();
+    // 只统计 buildPlan 建索引阶段的扫描；拓扑排序另有既有实现，不计入本次改造。
+    (engine as any).topologicalSort = () => [];
+    const plan = (engine as any).buildPlan(nodes, edges);
+    const cEdges = plan.edgesBySource.get('c') as Edge[];
+    check('出边索引保留输入顺序和重复连线',
+      cEdges.map((e) => e.id).join(',') === 'dup-true-1,dup-true-2,c->f:false,c->tail:done',
+      cEdges.map((e) => e.id).join(','));
+    check('条件节点出度、句柄与邻接表保持原语义',
+      plan.nodes.get('c').outDegree === 4
+        && plan.nodes.get('c').sourceHandles.join(',') === 'true,false,done'
+        && (plan.adjacency.get('c') as string[]).join(',') === 't,t,f,tail',
+      JSON.stringify({
+        outDegree: plan.nodes.get('c').outDegree,
+        handles: plan.nodes.get('c').sourceHandles,
+        adjacency: plan.adjacency.get('c'),
+      }));
+    check('无出边节点仍保留空数组',
+      Array.isArray(plan.edgesBySource.get('tail')) && plan.edgesBySource.get('tail').length === 0
+        && Array.isArray(plan.edgesBySource.get('isolated')) && plan.edgesBySource.get('isolated').length === 0,
+      JSON.stringify([...plan.edgesBySource.keys()]));
+    check('构建出边索引时每条连线只读取一次 source（O(V+E)）',
+      sourceReads === edges.length,
+      `sourceReads=${sourceReads}, edges=${edges.length}, nodes=${nodes.length}`);
+
+    // 执行用例去掉两条普通回边，避免「分支内已经走到 tail，条件 done 又走到 tail」
+    // 的既有重复路径掩盖本次索引改动；这里只验证重复连线、分支与无出边节点。
+    const execEdges = rawEdges.filter((e) => !((e.source === 't' || e.source === 'f') && e.target === 'tail'));
+    const run = await runOrder(nodes, execEdges);
+    check('重复连线、多分支与无出边节点下执行顺序不变',
+      !run.error && run.order.join(',') === 'start,c,t,tail',
+      `error=${run.error?.message || 'none'} order=${run.order.join(',')}`);
   }
 }
 

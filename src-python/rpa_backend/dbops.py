@@ -1,4 +1,4 @@
-"""数据库自动化：连接 / 执行 SQL / 断开（Python 实现，替代 Electron db-manager.ts）。
+"""数据库自动化：连接 / 执行 SQL / 断开（Python 实现）。
 
 支持 mysql / postgres / mssql / sqlite：
 - sqlite 用标准库 sqlite3（零依赖，release 可直接用）；

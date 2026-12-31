@@ -1,7 +1,7 @@
 """浏览器自动化（Playwright，Python 后端）+ 页内元素拾取。
 
 为什么用 Python Playwright：
-- 与旧 Electron 版（Node Playwright）同一套定位/操作语义，浏览器组件执行器无需改动；
+- 沿用既有桌面版的定位/操作语义，浏览器组件执行器无需改动；
 - 使用系统已有的 Edge/Chrome 或 Playwright 缓存里的 Chromium（`executable_path` / `channel=msedge`），
   不强制重新下载浏览器；
 - 复用仓库的智能定位器（browser-extension/smart-locator.js → picker_scripts.py），拾取结果与插件版一致。
@@ -103,18 +103,36 @@ def _patch_playwright_driver() -> None:
 
 
 def _system_browsers() -> dict[str, str]:
-    """按常见安装路径找系统 Edge / Chrome。"""
+    """按常见安装路径找系统 Edge / Chrome（支持 Windows 与 macOS）。"""
+    import shutil as _shutil
+    from .platform_utils import IS_MACOS, IS_WINDOWS
     found: dict[str, str] = {}
-    edge_paths = [
-        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Microsoft\Edge\Application\msedge.exe",
-        os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Microsoft\Edge\Application\msedge.exe",
-        os.environ.get("LOCALAPPDATA", "") + r"\Microsoft\Edge\Application\msedge.exe",
-    ]
-    chrome_paths = [
-        os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Google\Chrome\Application\chrome.exe",
-        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Google\Chrome\Application\chrome.exe",
-        os.environ.get("LOCALAPPDATA", "") + r"\Google\Chrome\Application\chrome.exe",
-    ]
+    if IS_WINDOWS:
+        edge_paths = [
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Microsoft\Edge\Application\msedge.exe",
+            os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Microsoft\Edge\Application\msedge.exe",
+            os.environ.get("LOCALAPPDATA", "") + r"\Microsoft\Edge\Application\msedge.exe",
+        ]
+        chrome_paths = [
+            os.environ.get("ProgramFiles", r"C:\Program Files") + r"\Google\Chrome\Application\chrome.exe",
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)") + r"\Google\Chrome\Application\chrome.exe",
+            os.environ.get("LOCALAPPDATA", "") + r"\Google\Chrome\Application\chrome.exe",
+        ]
+    elif IS_MACOS:
+        home = os.path.expanduser("~")
+        edge_paths = [
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            os.path.join(home, "Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
+        ]
+        chrome_paths = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            os.path.join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            os.path.join(home, "Applications", "Chromium.app", "Contents", "MacOS", "Chromium"),
+        ]
+    else:
+        edge_paths = [p for p in (_shutil.which("microsoft-edge"), _shutil.which("microsoft-edge-stable")) if p]
+        chrome_paths = [p for p in (_shutil.which("google-chrome"), _shutil.which("chromium"), _shutil.which("chromium-browser")) if p]
     for p in edge_paths:
         if p and os.path.isfile(p):
             found["edge"] = p
@@ -128,10 +146,18 @@ def _system_browsers() -> dict[str, str]:
 
 def _cached_chromium() -> str:
     """Playwright 缓存里的 Chromium（Node 版 Playwright 可能已下载过，直接复用）。"""
+    from .platform_utils import IS_MACOS, get_local_data_root
     roots = []
-    local = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    local = get_local_data_root()
     roots += [os.path.join(local, "ms-playwright"), os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright")]
-    pats = ["chromium-*/chrome-win64/chrome.exe", "chromium-*/chrome-win/chrome.exe", "chromium-*/chrome-linux/chrome"]
+    if IS_MACOS:
+        roots.append(os.path.join(os.path.expanduser("~"), "Library", "Caches", "ms-playwright"))
+    pats = [
+        "chromium-*/chrome-win64/chrome.exe",
+        "chromium-*/chrome-win/chrome.exe",
+        "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium",
+        "chromium-*/chrome-linux/chrome",
+    ]
     hits: list[str] = []
     for root in roots:
         for pat in pats:
@@ -140,7 +166,7 @@ def _cached_chromium() -> str:
     return hits[0] if hits else ""
 
 
-# 外部浏览器（Edge / Chrome）使用独立配置目录保存登录态；目录名沿用旧 Electron 版的
+# 外部浏览器（Edge / Chrome）使用独立配置目录保存登录态；目录名沿用旧桌面版的
 # picker-profile-edge / picker-profile-chrome，升级后原来的登录记录还能接着用。
 _EXTERNAL_KINDS = ("edge", "chrome")
 
@@ -149,8 +175,8 @@ def _profile_root() -> str:
     override = os.environ.get("RPA_PICKER_PROFILE_ROOT", "").strip()
     if override:
         return override
-    appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-    return os.path.join(appdata, "free-rpa")
+    from .platform_utils import get_app_data_dir
+    return get_app_data_dir()
 
 
 def _picker_profile_dir(kind: str) -> str:
@@ -234,16 +260,18 @@ class BrowserManager:
             return ("exe", sysb["chrome"])
         return ("default", "")
 
-    def _ensure_browser(self, kind: str, headless: bool, timeout: int = 30) -> None:
+    def _ensure_browser(self, kind: str, headless: bool, timeout: int = 30, user_data_dir: str = "") -> None:
         _patch_playwright_driver()
         from playwright.sync_api import sync_playwright
 
         if self._pw is None:
             self._pw = sync_playwright().start()
         kind_norm = (kind or "internal").lower()
-        persistent = kind_norm in _EXTERNAL_KINDS
+        custom_profile = str(user_data_dir or "").strip().strip('"')
+        custom_profile = os.path.abspath(os.path.expanduser(custom_profile)) if custom_profile else ""
+        persistent = kind_norm in _EXTERNAL_KINDS or bool(custom_profile)
         mode, target = self._resolve_browser(kind)
-        profile_dir = _picker_profile_dir(kind_norm) if persistent else ""
+        profile_dir = custom_profile or (_picker_profile_dir(kind_norm) if persistent else "")
         key = ("persistent" if persistent else "temp", mode, target, bool(headless), profile_dir)
         # 已启动且上下文仍可用 → 复用（含用户自己开的标签页与登录态）
         if self._ctx is not None and self._browser_key == key:
@@ -338,7 +366,7 @@ class BrowserManager:
             if not entry:
                 return
             self._update_info(entry)
-            # 新弹窗/新标签页自动成为当前页（与 Electron 版「新开页会切过去」一致）
+            # 新弹窗/新标签页自动成为当前页（与旧桌面版「新开页会切过去」一致）
             self._active_id = pid
             self._emit("page-opened", {"pageId": pid, "url": entry["url"], "title": entry["title"]})
             self._emit("active-changed", {"pageId": pid, "url": entry["url"], "title": entry["title"]})
@@ -464,8 +492,8 @@ class BrowserManager:
         return scope.locator(self._pw_selector(selector, selector_type)).nth(self._nth(index) - 1)
 
     # ---------- 打开 / 导航 / 页面管理 ----------
-    def _open_page(self, url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
-        self._ensure_browser(kind, headless, timeout)
+    def _open_page(self, url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True, user_data_dir: str = "") -> dict:
+        self._ensure_browser(kind, headless, timeout, user_data_dir=user_data_dir)
         target_url = str(url or "").strip() or "about:blank"
         page = None
         if not new_tab:
@@ -1079,8 +1107,8 @@ manager = BrowserManager()
 # ---------------------------------------------------------------------------
 # 模块级命令入口（全部投递到工作线程；poll_events 除外）
 # ---------------------------------------------------------------------------
-def open_page(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True) -> dict:
-    return _submit(lambda: manager._open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab))
+def open_page(url: str, kind: str = "internal", headless: bool = False, timeout: int = 30, new_tab: bool = True, user_data_dir: str = "") -> dict:
+    return _submit(lambda: manager._open_page(url, kind=kind, headless=headless, timeout=timeout, new_tab=new_tab, user_data_dir=user_data_dir))
 
 
 def navigate(page_id: str, url: str, wait_until: str = "load") -> dict:

@@ -1,7 +1,7 @@
 """Python 组件支持：探测解释器 / 运行脚本或内联代码 / pip 安装卸载 / 自定义模块目录。
 
-与 Electron 的 electron/python-manager.ts 同语义、同返回字段（camelCase 顶层键），
-前端 python-executor.ts 与 PythonEnvModal 无需改动；仅把 Node 的 spawn 换成 Python subprocess。
+与既有桌面组件同语义、同返回字段（camelCase 顶层键），
+前端 python-executor.ts 与 PythonEnvModal 通过桌面桥接调用 Python subprocess。
 """
 from __future__ import annotations
 
@@ -133,8 +133,8 @@ def pip_succeeded(exit_code: int, output: str) -> bool:
 
 # ---------------- 模块目录 / 解释器探测 ----------------
 def modules_dir() -> str:
-    appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-    return os.path.join(appdata, "free-rpa", "python-modules")
+    from .platform_utils import get_app_data_dir
+    return os.path.join(get_app_data_dir(), "python-modules")
 
 
 def ensure_modules_dir() -> str:
@@ -147,16 +147,21 @@ def ensure_modules_dir() -> str:
 
 
 def _path_candidates(exe_name: str, path_value: str | None = None) -> list[str]:
+    from .platform_utils import IS_WINDOWS
     path_value = os.environ.get("PATH", "") if path_value is None else path_value
     out: list[str] = []
     seen: set[str] = set()
-    dirs = str(path_value).split(os.pathsep)
-    sysroot = os.environ.get("SystemRoot", r"C:\Windows")
-    dirs = [d.strip().strip('"') for d in dirs if d.strip()] + [sysroot, os.path.join(sysroot, "System32")]
+    dirs = [d.strip().strip('"') for d in str(path_value).split(os.pathsep) if d.strip()]
+    if IS_WINDOWS:
+        sysroot = os.environ.get("SystemRoot", r"C:\Windows")
+        dirs += [sysroot, os.path.join(sysroot, "System32")]
+        exts = (".exe", ".EXE", "")
+    else:
+        exts = ("",)
     for d in dirs:
         if not d or "windowsapps" in d.lower():
             continue
-        for ext in (".exe", ".EXE", ""):
+        for ext in exts:
             full = os.path.join(d, exe_name + ext)
             key = full.lower()
             if key in seen:
@@ -168,6 +173,25 @@ def _path_candidates(exe_name: str, path_value: str | None = None) -> list[str]:
 
 
 def _known_python_installs() -> list[str]:
+    from .platform_utils import IS_WINDOWS
+    if not IS_WINDOWS:
+        home = os.path.expanduser("~")
+        extra_dirs = [
+            os.path.join(home, ".local", "bin"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/Library/Frameworks/Python.framework/Versions/Current/bin",
+            "/usr/bin",
+        ]
+        out: list[str] = []
+        seen: set[str] = set()
+        for d in extra_dirs:
+            for name in ("python3.13", "python3.12", "python3.11", "python3"):
+                exe = os.path.join(d, name)
+                if exe not in seen and os.path.isfile(exe) and os.access(exe, os.X_OK):
+                    seen.add(exe)
+                    out.append(exe)
+        return out
     roots: list[str] = []
     local = os.environ.get("LOCALAPPDATA", "")
     if local:
@@ -235,7 +259,7 @@ def _run_process(exe: str, args: list[str], cwd: str = "", env: dict | None = No
             stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            creationflags=CREATE_NO_WINDOW,
+            **({"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}),
         )
     except Exception as exc:  # noqa: BLE001
         return {"stdout": "", "stderr": str(exc), "exitCode": -1, "timedOut": False, "durationMs": int((time.time() - started) * 1000), "error": str(exc)}
@@ -248,12 +272,15 @@ def _run_process(exe: str, args: list[str], cwd: str = "", env: dict | None = No
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
-            subprocess.run(
-                [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"), "/pid", str(proc.pid), "/T", "/F"],
-                capture_output=True,
-                timeout=10,
-                creationflags=CREATE_NO_WINDOW,
-            )
+            if sys.platform == "win32":
+                subprocess.run(
+                    [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"), "/pid", str(proc.pid), "/T", "/F"],
+                    capture_output=True,
+                    timeout=10,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+            else:
+                proc.kill()
         except Exception:
             try:
                 proc.kill()
@@ -304,7 +331,14 @@ def detect(mode: str = "auto", custom_path: str = "", refresh: bool = False) -> 
     if mode == "custom":
         exe = custom_path.strip().strip('"')
         if exe and os.path.isdir(exe):
-            exe = os.path.join(exe, "python.exe")
+            if sys.platform == "win32":
+                exe = os.path.join(exe, "python.exe")
+            else:
+                for rel in ("bin/python3", "bin/python", "python3", "python"):
+                    cand = os.path.join(exe, rel)
+                    if os.path.isfile(cand):
+                        exe = cand
+                        break
         info = probe(exe, [], exe) if exe and os.path.isfile(exe) else None
         result = info or {
             "ok": False,

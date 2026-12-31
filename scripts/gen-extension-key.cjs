@@ -22,7 +22,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT = path.join(ROOT, 'build-assets', 'extension-key.pem');
 
-/** 扩展 ID = SHA256(公钥 SPKI) 前 16 字节映射为 a-p（与 electron/main.ts 的 appIdFromSpki 同一算法） */
+/** 扩展 ID = SHA256(公钥 SPKI) 前 16 字节映射为 a-p */
 function appIdFromSpki(spkiDer) {
   return crypto.createHash('sha256').update(spkiDer).digest().subarray(0, 16)
     .toString('hex').replace(/[0-9a-f]/g, (c) => 'abcdefghijklmnop'[parseInt(c, 16)]);
