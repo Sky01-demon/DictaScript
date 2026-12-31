@@ -6,9 +6,10 @@
  *
  * 拖拽：组件库里的组件、清单里已有的步骤都能拖。拖动时显示一条插入线，
  * 落在两步之间 = 插进去并自动接好上下游；落进空块 = 成为块里的第一步。
+ * 多选：Ctrl/⌘ 单击增减步骤，Delete / 顶部“编辑 → 删除”批量删除，整批只记一次撤销。
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dropdown, Modal, Tooltip, message } from 'antd';
+import { Dropdown, Tooltip, message } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   CaretDownOutlined, CaretRightOutlined, PauseCircleOutlined, PlayCircleOutlined, MoreOutlined,
@@ -24,7 +25,7 @@ import { summarizeStep } from '../../utils/step-summary';
 import { createNodeFromActivity } from '../../utils/node-factory';
 import { runFlow } from '../Runner/run-flow';
 import { ACTIVITY_MIME } from '../ActivityPalette/DraggableActivity';
-import type { FlowCommands } from '../Layout/use-flow-commands';
+import { removeStepsWithConfirm, type FlowCommands } from '../Layout/use-flow-commands';
 
 /** 拖动已有步骤时用它标记「这是清单里的一步」 */
 export const STEP_MIME = 'application/rpa-node';
@@ -91,13 +92,13 @@ const canInsertBefore = (block: FlowBlock, index: number) =>
   index <= 0 || nextHandleOf(block.steps[index - 1].node) !== null;
 
 interface ListContext {
-  selectedId: string | null;
+  selectedIds: ReadonlySet<string>;
   runningId: string | null;
   collapsed: ReadonlySet<string>;
   resultOf: (id: string) => NodeRunResult | undefined;
   hasBreakpoint: (id: string) => boolean;
   draggingId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, e: React.MouseEvent) => void;
   onToggleCollapse: (id: string) => void;
   onPointerDownRow: (e: React.PointerEvent, id: string) => void;
   onRunFrom: (id: string) => void;
@@ -183,18 +184,18 @@ const StepRow: React.FC<{
     <div
       className="fl-step-wrap"
       data-step={step.id}
-      title="按住拖动改顺序；也可以从右侧「更多」菜单上下移动"
+      title="按住拖动改顺序；Ctrl/⌘ 单击可多选；也可以从右侧「更多」菜单上下移动"
       onPointerDown={(e) => ctx.onPointerDownRow(e, step.id)}
     >
       <div
         className={[
           'fl-step', container ? 'fl-step--container' : '', type === 'flow.end' ? 'fl-step--end' : '',
-          ctx.selectedId === step.id ? 'is-selected' : '', running ? 'is-running' : '',
+          ctx.selectedIds.has(step.id) ? 'is-selected' : '', running ? 'is-running' : '',
           result?.status === 'error' && !running ? 'is-error' : '', disabled ? 'is-disabled' : '',
           ctx.draggingId === step.id ? 'is-dragging' : '',
         ].filter(Boolean).join(' ')}
         style={{ '--c': color } as React.CSSProperties}
-        onClick={() => ctx.onSelect(step.id)}
+        onClick={(e) => ctx.onSelect(step.id, e)}
       >
         <span className="fl-step__num">{number}</span>
         <span className="fl-step__icon">{icon}</span>
@@ -369,6 +370,12 @@ const FlowList: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
   const tree = useMemo(() => buildFlowTree(nodes, edges), [nodes, edges]);
   // 主流程里的步骤总数（不含未接入的；嵌套块里的也算）
   const total = tree.root.steps.reduce((n, s) => n + 1 + countDeep(s), 0);
+  const selectedIds = useMemo(() => {
+    const ids = new Set(nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
+    if (selectedNodeId && selectedNodeId !== 'start') ids.add(selectedNodeId);
+    return ids;
+  }, [nodes, selectedNodeId]);
+  const selectedCount = selectedIds.size;
 
   const resultOf = useCallback(
     (id: string) => runResults.find(r => r.nodeId === id),
@@ -539,6 +546,8 @@ const FlowList: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
     // 阻止浏览器把指针事件交给 HTML5 原生拖拽/选择文本；原生的 dragover 在
     // Win10 WebView2 的嵌套卡片上会断流（dragstart 后只有 dragend）。
     e.preventDefault();
+    // Ctrl/⌘ 单击用于多选：不要启动拖拽，让随后的 click 完成选中切换。
+    if (e.ctrlKey || e.metaKey) return;
     const wrapEl = e.currentTarget as HTMLElement;
     try { wrapEl.focus({ preventScroll: true }); } catch { /* ignore */ }
     const sx = e.clientX, sy = e.clientY;
@@ -601,7 +610,13 @@ const FlowList: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
   const onPointerDownRow = onRowPointerDown;
   // ── 行操作 ──
   const store = () => useWorkflowStore.getState();
-  const onSelect = useCallback((id: string) => store().selectNodeOnly(id), []);
+  const onSelect = useCallback((id: string, e: React.MouseEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      store().toggleNodeSelection(id);
+      return;
+    }
+    store().selectNodeOnly(id);
+  }, []);
   const onToggleCollapse = useCallback((id: string) => useUIStore.getState().toggleStepCollapsed(id), []);
   const onRunFrom = useCallback((id: string) => { runFlow({ startNodeId: id }); }, []);
   const onRunOnly = useCallback((id: string) => { runFlow({ onlyNodeId: id }); }, []);
@@ -631,27 +646,11 @@ const FlowList: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
     if (store().duplicateStep(id)) message.success('已创建副本');
   }, []);
   const onRemove = useCallback((id: string) => {
-    const count = subtreeIdsOf(tree, id).size;
-    const doRemove = () => {
-      const removed = store().removeStep(id);
-      if (removed > 0) message.success(`已删除 ${removed} 个步骤（可撤销）`);
-    };
-    if (count > 1) {
-      Modal.confirm({
-        title: '删除这个块？',
-        content: `「${labelOf(tree, id)}」里面的 ${count - 1} 个步骤会一起删除（可以撤销）。`,
-        okText: '删除',
-        okButtonProps: { danger: true },
-        cancelText: '取消',
-        onOk: doRemove,
-      });
-    } else {
-      doRemove();
-    }
-  }, [tree]);
+    removeStepsWithConfirm([id]);
+  }, []);
 
   const ctx = useMemo<ListContext>(() => ({
-    selectedId: selectedNodeId,
+    selectedIds,
     runningId: currentRunningNodeId,
     collapsed: new Set(collapsedSteps),
     resultOf,
@@ -661,7 +660,7 @@ const FlowList: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
     onRunFrom, onRunOnly, onToggleDisabled, onToggleBreakpoint, onMove, onRename: commands.rename,
     onCopy, onDuplicate, onRemove,
   }), [
-    selectedNodeId, currentRunningNodeId, collapsedSteps, resultOf, hasBreakpoint, draggingId, onSelect,
+    selectedIds, currentRunningNodeId, collapsedSteps, resultOf, hasBreakpoint, draggingId, onSelect,
     onToggleCollapse, onPointerDownRow, onRunFrom, onRunOnly, onToggleDisabled,
     onToggleBreakpoint, onMove, commands.rename, onCopy, onDuplicate, onRemove,
   ]);
@@ -753,6 +752,12 @@ const FlowList: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
       onDrop={onDrop}
     >
       <div className="fl-page" ref={pageRef}>
+        {selectedCount > 1 && (
+          <div className="fl-selection-bar" role="status" aria-live="polite">
+            <span className="rpa-status-dot" style={{ color: 'var(--accent-text)' }} />
+            已选中 {selectedCount} 个步骤 · Delete 批量删除 · Ctrl/⌘ 单击增减
+          </div>
+        )}
         <StartRow count={total} />
         <BlockView block={tree.root} tree={tree} ctx={ctx} depth={0} prefix="" offset={0} acceptDrops />
         {!endsWithEnd && <EndRow />}

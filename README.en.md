@@ -34,7 +34,7 @@ The desktop UI is currently in Chinese; UI labels below are quoted in Chinese wi
 
 ## Automation platform
 
-- Visual flow authoring: canvas and list editing, variables, conditions/loops, breakpoints and step-by-step execution, run logs, and an output panel.
+- Visual flow authoring: canvas and list editing (marquee selection on the canvas; Ctrl/⌘ multi-select and batch delete in the list), variables, conditions/loops, breakpoints and step-by-step execution, run logs, and an output panel.
 - Desktop automation: Windows UI Automation (UIA) controls, global desktop recording, window control, keyboard and mouse input.
 - Browser automation: Playwright drives built-in or external Edge/Chrome, reuses login sessions, and supports in-page element picking.
 - Built-in components: files, processes, Python, notifications, screenshots, email, databases, Office/PDF, scheduled tasks, and more.

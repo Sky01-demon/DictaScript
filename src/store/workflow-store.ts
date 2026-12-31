@@ -5,7 +5,7 @@ import { generateId } from '../utils/id-generator';
 import {
   anchorBefore, buildFlowTree, cloneClipboard, duplicateStep as duplicateStepIn, freeSpotNear,
   insertStep as insertStepIn, moveStep as moveStepIn, pasteStep as pasteStepIn, removeStep as removeStepIn,
-  subtreeIdsOf, type StepTarget,
+  removeSteps as removeStepsIn, subtreeIdsOf, type StepTarget,
 } from '../utils/flow-tree';
 
 /** 撤销栈快照：普通编辑只存节点/连线；AI 应用到画布时额外存变量/元素/流程元信息，Ctrl+Z 时一起恢复。 */
@@ -61,6 +61,8 @@ interface WorkflowState {
   duplicateNode: (nodeId: string) => string | null;
   /** 清单里点选一步：同时同步画布的选中标记，切回画布选中的还是这一步 */
   selectNodeOnly: (nodeId: string | null) => void;
+  /** 清单里 Ctrl/⌘ 单击：切换一步的选中状态；多选时 selectedNodeId 为空，只剩一步时同步主选中 */
+  toggleNodeSelection: (nodeId: string) => void;
 
   // 清单模式的步骤编辑（见 utils/flow-tree.ts）：增删挪都会自动接好上下游连线
   /** 把新节点插到某个块的第 index 步之前 */
@@ -69,6 +71,8 @@ interface WorkflowState {
   moveStep: (nodeId: string, target: StepTarget) => boolean;
   /** 删掉步骤及内嵌块并接上上下游；返回删掉的节点数 */
   removeStep: (nodeId: string) => number;
+  /** 清单里批量删除步骤（连同内嵌块，自动接好剩余步骤，只记一次撤销）；返回删掉的节点数 */
+  removeSteps: (nodeIds: string[]) => number;
   /** 粘贴到指定位置 */
   pasteStep: (target: StepTarget) => string[];
   /** 在原步骤后面复制一份（连同内嵌块） */
@@ -128,6 +132,14 @@ const startNode = (): Node => ({
 /** 节点是否被禁用（禁用 = 运行时跳过，但连线保留） */
 function isDisabled(node: Node | undefined): boolean {
   return (node?.data as any)?.disabled === true;
+}
+
+/** 把节点选中标记整理成「只选中 nodeId」（nodeId 为 null 时全部取消），供单选类操作复用。 */
+function withSingleSelection(nodes: Node[], nodeId: string | null): Node[] {
+  return nodes.map(n => {
+    const selected = nodeId !== null && n.id === nodeId;
+    return (n.selected ?? false) === selected ? n : { ...n, selected };
+  });
 }
 
 /** 重命名变量时，只替换 {{...}} 里的变量根名，不改普通文案/对象属性名。 */
@@ -208,11 +220,16 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const { nodes, edges, selectedNodeId } = get();
     const removed = nodes.filter(n => ids.has(n.id)).length;
     if (removed === 0) return 0;
+    const keepPrimary = selectedNodeId && !ids.has(selectedNodeId) && nodes.some(n => n.id === selectedNodeId)
+      ? selectedNodeId : null;
     get().pushHistory();
     set({
-      nodes: nodes.filter(n => !ids.has(n.id)).map(n => (n.selected ? { ...n, selected: false } : n)),
+      nodes: nodes.filter(n => !ids.has(n.id)).map(n => {
+        const selected = n.id === keepPrimary;
+        return (n.selected ?? false) === selected ? n : { ...n, selected };
+      }),
       edges: edges.filter(e => !ids.has(e.source) && !ids.has(e.target)),
-      selectedNodeId: selectedNodeId && ids.has(selectedNodeId) ? null : selectedNodeId,
+      selectedNodeId: keepPrimary,
     });
     return removed;
   },
@@ -230,7 +247,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   selectNode: (nodeId) => {
-    set({ selectedNodeId: nodeId });
+    const { nodes } = get();
+    set({ selectedNodeId: nodeId, nodes: withSingleSelection(nodes, nodeId) });
   },
 
   renameNode: (nodeId, label) => {
@@ -274,10 +292,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     // 每次粘贴都重新生成 id（同一份剪贴板可以粘贴多次，id 不能撞）
     const clone = cloneClipboard(clip, offset);
     const { nodes, edges } = get();
+    const firstId = clone.nodes[0]?.id ?? null;
     set({
-      nodes: [...nodes, ...clone.nodes],
+      nodes: withSingleSelection([...nodes, ...clone.nodes], firstId),
       edges: [...edges, ...clone.edges],
-      selectedNodeId: clone.nodes[0]?.id ?? get().selectedNodeId,
+      selectedNodeId: firstId,
     });
     // 剪贴板保留，方便连续粘贴
     return clone.nodes.map(n => n.id);
@@ -295,7 +314,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       selected: false,
       data: JSON.parse(JSON.stringify(node.data ?? {})),
     };
-    set({ nodes: [...get().nodes, newNode], selectedNodeId: newId });
+    set({ nodes: withSingleSelection([...get().nodes, newNode], newId), selectedNodeId: newId });
     return newId;
   },
 
@@ -318,9 +337,24 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   selectNodeOnly: (nodeId) => {
     const { nodes } = get();
+    set({ selectedNodeId: nodeId, nodes: withSingleSelection(nodes, nodeId) });
+  },
+
+  toggleNodeSelection: (nodeId) => {
+    if (nodeId === 'start') return;
+    const { nodes, selectedNodeId } = get();
+    if (!nodes.some(n => n.id === nodeId)) return;
+    // 以节点选中标记为准（兼容画布框选），再把主选中节点也算进来。
+    const selected = new Set(nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
+    if (selectedNodeId && selectedNodeId !== 'start' && nodes.some(n => n.id === selectedNodeId)) {
+      selected.add(selectedNodeId);
+    }
+    if (selected.has(nodeId)) selected.delete(nodeId);
+    else selected.add(nodeId);
+    const ids = [...selected];
     set({
-      selectedNodeId: nodeId,
-      nodes: nodes.map(n => (n.selected === (n.id === nodeId) ? n : { ...n, selected: n.id === nodeId })),
+      selectedNodeId: ids.length === 1 ? ids[0] : null,
+      nodes: nodes.map(n => (n.selected === selected.has(n.id) ? n : { ...n, selected: selected.has(n.id) })),
     });
   },
 
@@ -332,7 +366,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const res = insertStepIn(nodes, edges, placed, target);
     if (!res.ok) return false;
     get().pushHistory();
-    set({ nodes: res.nodes, edges: res.edges, selectedNodeId: node.id });
+    set({ nodes: withSingleSelection(res.nodes, node.id), edges: res.edges, selectedNodeId: node.id });
     return true;
   },
 
@@ -341,7 +375,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const res = moveStepIn(nodes, edges, nodeId, target);
     if (!res.ok || res.edges === edges) return res.ok;
     get().pushHistory();
-    set({ nodes: res.nodes, edges: res.edges, selectedNodeId: nodeId });
+    set({ nodes: withSingleSelection(res.nodes, nodeId), edges: res.edges, selectedNodeId: nodeId });
     return true;
   },
 
@@ -358,12 +392,26 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     return res.removed;
   },
 
+  removeSteps: (nodeIds) => {
+    const { nodes, edges } = get();
+    const res = removeStepsIn(nodes, edges, nodeIds);
+    if (!res.ok || res.removed === 0) return 0;
+    get().pushHistory();
+    set({
+      nodes: res.nodes.map(n => (n.selected ? { ...n, selected: false } : n)),
+      edges: res.edges,
+      selectedNodeId: null,
+    });
+    return res.removed;
+  },
+
   pasteStep: (target) => {
     const { nodes, edges, clipboard } = get();
     const res = pasteStepIn(nodes, edges, clipboard, target);
     if (!res.ok) return [];
     get().pushHistory();
-    set({ nodes: res.nodes, edges: res.edges, selectedNodeId: res.ids[0] ?? get().selectedNodeId });
+    const firstId = res.ids[0] ?? null;
+    set({ nodes: withSingleSelection(res.nodes, firstId), edges: res.edges, selectedNodeId: firstId });
     return res.ids;
   },
 
@@ -372,7 +420,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const res = duplicateStepIn(nodes, edges, nodeId);
     if (!res.ok || !res.id) return null;
     get().pushHistory();
-    set({ nodes: res.nodes, edges: res.edges, selectedNodeId: res.id });
+    set({ nodes: withSingleSelection(res.nodes, res.id), edges: res.edges, selectedNodeId: res.id });
     return res.id;
   },
 
@@ -458,8 +506,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     const prev = history[historyIndex];
     const currentSelected = get().selectedNodeId;
+    const restoredSelected = prev.nodes.filter(n => n.selected && n.id !== 'start');
+    let nextSelected = currentSelected && prev.nodes.some(n => n.id === currentSelected) ? currentSelected : null;
+    // 批量删除后撤销时 selectedNodeId 为空，但快照里的多选标记要原样保留；
+    // 只恢复出一个步骤时补回主选中，避免属性面板/复制按钮误以为没有选中。
+    if (!nextSelected && restoredSelected.length === 1) nextSelected = restoredSelected[0].id;
     set({
-      nodes: prev.nodes,
+      nodes: nextSelected ? withSingleSelection(prev.nodes, nextSelected) : prev.nodes,
       edges: prev.edges,
       ...(prev.variables ? { variables: prev.variables } : {}),
       ...(prev.elements ? { elements: prev.elements } : {}),
@@ -468,7 +521,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       redoStack: [...redoStack, { nodes: [...nodes], edges: [...edges], variables: [...variables], elements: [...elements], workflow: { ...workflow } }],
       // 撤销可能删掉刚才选中的新节点（如 Ctrl+D 生成的副本）；清掉悬空选择，
       // 否则随后 Ctrl+C / Delete 会对着一个不存在的 id 操作。
-      selectedNodeId: currentSelected && prev.nodes.some(n => n.id === currentSelected) ? currentSelected : null,
+      selectedNodeId: nextSelected,
     });
   },
 
@@ -482,15 +535,18 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     const next = redoStack[redoStack.length - 1];
     const currentSelected = get().selectedNodeId;
+    const restoredSelected = next.nodes.filter(n => n.selected && n.id !== 'start');
+    let nextSelected = currentSelected && next.nodes.some(n => n.id === currentSelected) ? currentSelected : null;
+    if (!nextSelected && restoredSelected.length === 1) nextSelected = restoredSelected[0].id;
     set({
-      nodes: next.nodes,
+      nodes: nextSelected ? withSingleSelection(next.nodes, nextSelected) : next.nodes,
       edges: next.edges,
       ...(next.variables ? { variables: next.variables } : {}),
       ...(next.elements ? { elements: next.elements } : {}),
       ...(next.workflow ? { workflow: next.workflow } : {}),
       historyIndex: Math.min(historyIndex + 1, history.length - 1),
       redoStack: redoStack.slice(0, -1),
-      selectedNodeId: currentSelected && next.nodes.some(n => n.id === currentSelected) ? currentSelected : null,
+      selectedNodeId: nextSelected,
     });
   },
 

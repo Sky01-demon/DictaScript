@@ -35,18 +35,37 @@ const labelOfNode = (nodeId: string) => {
   return String((node?.data as any)?.label || nodeId);
 };
 
-/** 删掉一个步骤；它是带内容的块时先确认 */
-export function removeStepWithConfirm(nodeId: string) {
+/** 清单当前选中的步骤 id：多选标记优先，同时兼容仅设置了主选中的旧状态。 */
+function selectedListStepIds(st: ReturnType<typeof useWorkflowStore.getState>): string[] {
+  const ids = new Set(st.nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
+  if (st.selectedNodeId && st.selectedNodeId !== 'start') ids.add(st.selectedNodeId);
+  return [...ids];
+}
+
+/** 删掉选中的一个或多个步骤；其中包含带内容的块时先确认，确认后整批只记一次撤销。 */
+export function removeStepsWithConfirm(nodeIds: string[]) {
   const store = useWorkflowStore.getState();
-  const count = subtreeIdsOf(buildFlowTree(store.nodes, store.edges), nodeId).size;
+  const tree = buildFlowTree(store.nodes, store.edges);
+  const existing = new Set(orderedStepIds(tree));
+  const wanted = new Set((nodeIds || []).filter(id => id && id !== 'start' && existing.has(id)));
+  if (wanted.size === 0) return;
+  // 同时选中容器和它里面的步骤时，只按最外层容器删一次，避免重复计数/重复确认。
+  const roots = [...wanted].filter(id =>
+    ![...wanted].some(other => other !== id && subtreeIdsOf(tree, other).has(id)),
+  );
+  const gone = new Set<string>();
+  roots.forEach(id => subtreeIdsOf(tree, id).forEach(x => gone.add(x)));
+  const total = gone.size;
   const doRemove = () => {
-    const removed = useWorkflowStore.getState().removeStep(nodeId);
+    const removed = useWorkflowStore.getState().removeSteps(roots);
     if (removed > 0) message.success(`已删除 ${removed} 个步骤（可撤销）`);
   };
-  if (count > 1) {
+  if (total > roots.length) {
     Modal.confirm({
-      title: '删除这个块？',
-      content: `「${labelOfNode(nodeId)}」里面的 ${count - 1} 个步骤会一起删除（可以撤销）。`,
+      title: roots.length === 1 ? '删除这个块？' : '删除选中的步骤？',
+      content: roots.length === 1
+        ? `「${labelOfNode(roots[0])}」里面的 ${total - 1} 个步骤会一起删除（可以撤销）。`
+        : `选中的 ${roots.length} 个步骤里有块，块内的子步骤会一起删除，共 ${total} 个步骤（可以撤销）。`,
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -55,6 +74,11 @@ export function removeStepWithConfirm(nodeId: string) {
   } else {
     doRemove();
   }
+}
+
+/** 删掉一个步骤；它是带内容的块时先确认 */
+export function removeStepWithConfirm(nodeId: string) {
+  removeStepsWithConfirm([nodeId]);
 }
 
 export function useFlowCommands(): { commands: FlowCommands; renameDialog: React.ReactNode } {
@@ -66,9 +90,12 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
   const copy = useCallback((): number => {
     const st = useWorkflowStore.getState();
     if (isList) {
-      if (!st.selectedNodeId) { message.info('先选中一个步骤'); return 0; }
-      const n = st.copyStep(st.selectedNodeId);
-      if (n > 0) message.success(n > 1 ? `已复制这个块和里面的 ${n - 1} 个步骤` : `已复制「${labelOfNode(st.selectedNodeId)}」`);
+      const ids = selectedListStepIds(st);
+      if (ids.length === 0) { message.info('先选中一个步骤'); return 0; }
+      if (ids.length > 1) { message.info('清单批量复制暂未支持，请先单击选中要复制的那一步'); return 0; }
+      const nodeId = ids[0];
+      const n = st.copyStep(nodeId);
+      if (n > 0) message.success(n > 1 ? `已复制这个块和里面的 ${n - 1} 个步骤` : `已复制「${labelOfNode(nodeId)}」`);
       return n;
     }
     // 画布上优先复制所有框选/多选标记的节点；只有一个主选中节点时兼容旧逻辑。
@@ -108,7 +135,8 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
   const remove = useCallback(() => {
     const st = useWorkflowStore.getState();
     if (isList) {
-      if (st.selectedNodeId && st.selectedNodeId !== 'start') removeStepWithConfirm(st.selectedNodeId);
+      const ids = selectedListStepIds(st);
+      if (ids.length > 0) removeStepsWithConfirm(ids);
       return;
     }
     // 画布上优先批量删除框选/多选的节点；框选之外的旧主选中节点不能抢先生效。

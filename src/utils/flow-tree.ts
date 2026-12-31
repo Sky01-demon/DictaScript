@@ -581,6 +581,29 @@ export function removeStep(nodes: Node[], edges: Edge[], nodeId: string): FlowEd
   };
 }
 
+/**
+ * 清单里一次删多个步骤（每个都连同内嵌块），按显示顺序逐个摘除并接好上下游。
+ * 同时选中容器和它里面的步骤时只按容器删一次；整批只返回一份结果，由调用方统一记一次撤销。
+ */
+export function removeSteps(nodes: Node[], edges: Edge[], nodeIds: string[]): FlowEdit & { removed: number } {
+  const wanted = new Set((nodeIds || []).filter(id => id && id !== 'start'));
+  if (wanted.size === 0) return { nodes, edges, ok: false, removed: 0 };
+  let nextNodes = nodes;
+  let nextEdges = edges;
+  let removed = 0;
+  // 用初始树的显示顺序（父容器在子步骤之前）逐个删，避免把子步骤先删掉后容器状态变乱。
+  for (const id of orderedStepIds(buildFlowTree(nodes, edges))) {
+    if (!wanted.has(id)) continue;
+    const r = removeStep(nextNodes, nextEdges, id);
+    if (!r.ok) continue;
+    nextNodes = r.nodes;
+    nextEdges = r.edges;
+    removed += r.removed;
+  }
+  if (removed === 0) return { nodes, edges, ok: false, removed: 0 };
+  return { nodes: nextNodes, edges: nextEdges, ok: true, removed };
+}
+
 export interface ClipboardData {
   nodes: Node[];
   edges: Edge[];

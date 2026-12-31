@@ -7,7 +7,7 @@ import { registerExecutor } from '../src/engines/executors/activity-router';
 import { validateFlow } from '../src/utils/flow-validator';
 import {
   anchorBefore, buildFlowTree, canonicalizeEdges, findBlock, insertStep, moveStep, removeStep, pasteStep, duplicateStep,
-  freeSpotNear, subtreeIdsOf, type StepTarget,
+  removeSteps, freeSpotNear, subtreeIdsOf, type StepTarget,
 } from '../src/utils/flow-tree';
 import { layoutFlow } from '../src/utils/flow-layout';
 import type { Node, Edge } from '@xyflow/react';
@@ -256,6 +256,25 @@ async function main() {
     check('删容器 = 连它里面的步骤一起删，并接上上下游', r.ok && r.removed === 3 && r.nodes.map(n => n.id).join() === 'start,a,b' && wires(r.edges) === 'a->b@default | start->a@default', `${r.removed} ${wires(r.edges)}`);
     const body = removeStep(nodes, edges, 'x');
     check('删循环体里的第一步：容器出口改指下一步', body.ok && body.removed === 1 && has(body.edges, 'loop', 'y', 'loop'), wires(body.edges));
+  }
+  {
+    const { nodes, edges } = linear();
+    const r = removeSteps(nodes, edges, ['a', 'c']);
+    check('批量删不相邻的两步：剩余步骤自动接上', r.ok && r.removed === 2 && r.nodes.map(n => n.id).join() === 'start,b' && wires(r.edges) === 'start->b@default', `${r.removed} ${wires(r.edges)}`);
+    const adjacent = removeSteps(nodes, edges, ['b', 'c']);
+    check('批量删相邻的两步：只保留未选中的步骤', adjacent.ok && adjacent.removed === 2 && adjacent.nodes.map(n => n.id).join() === 'start,a' && wires(adjacent.edges) === 'start->a@default', `${adjacent.removed} ${wires(adjacent.edges)}`);
+    const start = removeSteps(nodes, edges, ['start', 'b']);
+    check('批量删时忽略开始节点，仍能删其他步骤', start.ok && start.removed === 1 && start.nodes.some(n => n.id === 'start') && !start.nodes.some(n => n.id === 'b'), `${start.removed} ${start.nodes.map(n => n.id).join()}`);
+    const none = removeSteps(nodes, edges, []);
+    check('空选择不产生改动', !none.ok && none.removed === 0 && none.nodes === nodes && none.edges === edges);
+  }
+  {
+    const nodes = [node('start', 'start'), node('a', 'noop.a'), node('loop', 'flow.for'), node('x', 'noop.x'), node('y', 'noop.y'), node('b', 'noop.b')];
+    const edges = [edge('start', 'a'), edge('a', 'loop'), edge('loop', 'x', 'loop'), edge('x', 'y'), edge('loop', 'b', 'done')];
+    const r = removeSteps(nodes, edges, ['loop', 'a']);
+    check('批量删容器和其他步骤：块内子步骤一起删、不重复计数并接好上下游', r.ok && r.removed === 4 && r.nodes.map(n => n.id).join() === 'start,b' && wires(r.edges) === 'start->b@default', `${r.removed} ${r.nodes.map(n => n.id).join()} ${wires(r.edges)}`);
+    const nested = removeSteps(nodes, edges, ['loop', 'x']);
+    check('同时选中容器和块内步骤：只按容器删一次', nested.ok && nested.removed === 3 && nested.nodes.map(n => n.id).join() === 'start,a,b' && wires(nested.edges) === 'a->b@default | start->a@default', `${nested.removed} ${wires(nested.edges)}`);
   }
 
   // ─────────────── 复制 / 粘贴 / 副本 ───────────────
