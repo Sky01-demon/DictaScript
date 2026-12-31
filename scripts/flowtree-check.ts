@@ -4,6 +4,7 @@
  */
 import { WorkflowEngine } from '../src/engines/execution-engine';
 import { registerExecutor } from '../src/engines/executors/activity-router';
+import { validateFlow } from '../src/utils/flow-validator';
 import {
   anchorBefore, buildFlowTree, canonicalizeEdges, findBlock, insertStep, moveStep, removeStep, pasteStep, duplicateStep,
   freeSpotNear, subtreeIdsOf, type StepTarget,
@@ -17,8 +18,8 @@ function check(name: string, cond: boolean, detail = '') {
   if (cond) { passed++; console.log(`  ✓ ${name}`); }
   else { failed++; console.error(`  ✗ ${name} ${detail}`); }
 }
-const node = (id: string, activityType: string, config: Record<string, any> = {}): Node =>
-  ({ id, type: 'base', position: { x: 400, y: 0 }, data: { label: id, activityType, config } } as Node);
+const node = (id: string, activityType: string, config: Record<string, any> = {}, disabled = false): Node =>
+  ({ id, type: 'base', position: { x: 400, y: 0 }, data: { label: id, activityType, config, ...(disabled ? { disabled: true } : {}) } } as Node);
 const edge = (source: string, target: string, sourceHandle?: string): Edge =>
   ({ id: `${source}->${target}:${sourceHandle || ''}`, source, target, sourceHandle } as Edge);
 const ROOT: StepTarget = { parentId: null, handle: null, index: -1 };
@@ -362,9 +363,65 @@ async function main() {
     const r = await runOrder(nodes, edges, { disabledNodeIds: new Set(['loop']) });
     check('禁用循环 = 整个循环不跑，直接到循环后面', r.order.join() === 'start,after', r.order.join());
   }
+  {
+    // 节点自身保存的禁用标记：调度、机器人、子流程和手动运行都只调 engine.run()，
+    // 不能要求每个调用方自己再传一次 disabledNodeIds。
+    const nodes = [
+      node('start', 'start'),
+      node('a', 'noop.a', {}, true),
+      node('b', 'noop.b'),
+      node('c', 'noop.c'),
+    ];
+    const edges = [edge('start', 'a'), edge('a', 'b'), edge('b', 'c')];
+    const savedOnly = await runOrder(nodes, edges);
+    check('节点保存 disabled=true：只传日志回调也会跳过它', savedOnly.order.join() === 'start,b,c', savedOnly.order.join());
+    const merged = await runOrder(nodes, edges, { disabledNodeIds: new Set(['b']) });
+    check('保存的禁用标记与调用方临时禁用集合取并集', merged.order.join() === 'start,c', merged.order.join());
+    const startFlagged = [node('start', 'start', {}, true), node('a', 'noop.a')];
+    const startRun = await runOrder(startFlagged, [edge('start', 'a')]);
+    check('开始节点例外仍保留：即使带 disabled 标记也照常作为入口运行', startRun.order.join() === 'start,a', startRun.order.join());
+  }
+  {
+    const nodes = [
+      node('start', 'start'),
+      node('c', 'flow.condition', { condition: '1 > 0' }, true),
+      node('t', 'noop.t'),
+      node('f', 'noop.f'),
+      node('n', 'noop.n'),
+    ];
+    const edges = [edge('start', 'c'), edge('c', 't', 'true'), edge('c', 'f', 'false'), edge('c', 'n', 'done')];
+    const r = await runOrder(nodes, edges);
+    check('保存的禁用条件节点：整块跳过并走 done 出口', r.order.join() === 'start,n', r.order.join());
+    const loopNodes = [
+      node('start', 'start'),
+      node('loop', 'flow.for', { count: '3' }, true),
+      node('body', 'noop.body'),
+      node('after', 'noop.after'),
+    ];
+    const loopEdges = [edge('start', 'loop'), edge('loop', 'body', 'loop'), edge('loop', 'after', 'done')];
+    const lr = await runOrder(loopNodes, loopEdges);
+    check('保存的禁用循环节点：走 done 出口，不进入循环体', lr.order.join() === 'start,after', lr.order.join());
+  }
+
+  // ───────────────────── 禁用节点校验 ─────────────────────
+  console.log('\n[9] 禁用节点校验');
+  {
+    const edges = [edge('start', 'log'), edge('log', 'end')];
+    const makeNodes = (disabled: boolean) => [
+      node('start', 'start'),
+      node('log', 'system.log', { message: '' }, disabled),
+      node('end', 'flow.end'),
+    ];
+    const disabledResult = validateFlow(makeNodes(true), edges);
+    check('禁用的节点必填项为空时不拦截运行', disabledResult.errors.length === 0, disabledResult.errors.join('; '));
+    const enabledResult = validateFlow(makeNodes(false), edges);
+    check('重新启用后必填校验恢复', enabledResult.errors.some(e => e.includes('日志内容')), enabledResult.errors.join('; '));
+    const structural = validateFlow(makeNodes(true), [edge('start', 'log'), edge('log', 'missing')]);
+    check('禁用节点仍参与连线结构校验', structural.errors.some(e => e.includes('终点节点不存在')), structural.errors.join('; '));
+  }
 
   // ───────────────────────── 排版 ─────────────────────────
-  console.log('\n[9] 自动排版');
+  console.log('\n[10] 自动排版');
   {
     const nodes = [node('start', 'start'), node('a', 'noop.a'), node('loop', 'flow.for'), node('x', 'noop.x'), node('b', 'noop.b')];
     const edges = [edge('start', 'a'), edge('a', 'loop'), edge('loop', 'x', 'loop'), edge('loop', 'b', 'done')];
