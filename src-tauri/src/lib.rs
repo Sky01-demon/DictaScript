@@ -63,6 +63,8 @@ struct LogOpts {
 struct FinishedOpts {
     success: bool,
     message: String,
+    #[serde(default)]
+    cancelled: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -209,18 +211,22 @@ fn robot_log(opts: LogOpts) -> Result<(), String> {
 }
 
 /// 机器人运行结束：写 robot.log 收尾；命令行/计划任务模式按结果设置退出码并自动退出。
+/// 退出码：0 成功 / 1 失败 / 130 用户主动停止。
 #[tauri::command]
 fn robot_finished(app: AppHandle, opts: FinishedOpts) -> Result<(), String> {
     let Some((_, auto_close)) = robot_mode() else {
         return Ok(());
     };
-    if opts.success {
+    if opts.cancelled {
+        append_robot_log(&format!("[robot] 运行已停止{}", if opts.message.is_empty() { String::new() } else { format!("：{}", opts.message) }));
+    } else if opts.success {
         append_robot_log(&format!("[robot] 运行成功{}", if opts.message.is_empty() { String::new() } else { format!("：{}", opts.message) }));
     } else {
         append_robot_log(&format!("[robot] 运行失败：{}", if opts.message.is_empty() { "未知错误".to_string() } else { opts.message }));
     }
     if auto_close {
-        let code = if opts.success { 0 } else { 1 };
+        // 130 与常见的 SIGINT 退出约定一致：既区别于普通失败，也绝不能被脚本当作成功。
+        let code = if opts.cancelled { 130 } else if opts.success { 0 } else { 1 };
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(700));
             app.exit(code);
