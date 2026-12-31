@@ -213,6 +213,92 @@ test('runFlow 旧运行收尾不得覆盖新运行的引擎引用和 runStatus',
   assert.equal(statusDuringB, 'running');
 });
 
+test('listOp slice 归类为列表变换写回源列表与结果变量，读取类 join 不改源列表', async () => {
+  // 语义确认：slice 与 merge/sort/unique 一样产出「列表变换后的列表」写回源列表；
+  // 而 get/length/contains/indexOf/join 产出单值/标量属于读取类，只写结果变量不改源列表。
+  const s = makeCtx('data.listOp', { listVar: 'L', operation: 'slice', value: 3, index: 1, resultVariable: 'sliceRes' }, { L: [10, 20, 30, 40] });
+  await executeActivity(s.ctx);
+  assert.deepEqual(s.vars.L, [20, 30], 'slice 应写回源列表为截取的子列表');
+  assert.deepEqual(s.vars.sliceRes, [20, 30], 'slice 结果变量同步收到子列表');
+
+  const j = makeCtx('data.listOp', { listVar: 'L2', operation: 'join', value: '-', resultVariable: 'joined' }, { L2: [1, 2, 3] });
+  await executeActivity(j.ctx);
+  assert.deepEqual(j.vars.L2, [1, 2, 3], 'join 属于读取类不应改源列表');
+  assert.equal(j.vars.joined, '1-2-3');
+});
+
+test('runFlow 旧运行的迟到防抖定时器不得覆盖新运行变量面板值', async () => {
+  registerExecutor('test.guardTimerOldReg', async (ctx: any) => {
+    ctx.setVariable('guardTimerVar', 'A-stale-timer');
+    await sleep(380); // 忽略 abort，让节点持续超过 300ms 防抖窗口，使定时器在运行中触发
+    return { ok: true };
+  });
+  registerExecutor('test.guardTimerIdleBReg', async () => { await sleep(480); return { ok: true }; });
+
+  useUIStore.getState().setRunStatus('idle');
+  useWorkflowStore.setState({
+    nodes: [node('start', 'start'), node('oldTimerN', 'test.guardTimerOldReg'), node('end', 'flow.end')],
+    edges: [edge('start', 'oldTimerN'), edge('oldTimerN', 'end')],
+    variables: [{ name: 'guardTimerVar', type: 'string', defaultValue: '', lastValue: 'init' } as any],
+  } as any);
+  const pA = runFlow({});
+  await sleep(40);
+  stopRunningFlow();
+
+  useWorkflowStore.setState({
+    nodes: [node('start', 'start'), node('idleBN', 'test.guardTimerIdleBReg'), node('end', 'flow.end')],
+    edges: [edge('start', 'idleBN'), edge('idleBN', 'end')],
+  } as any);
+  const pB = runFlow({});
+  // B 启动后直接把变量面板置成 B 的值（此后 B 自身不再写该变量）
+  useWorkflowStore.getState().updateVariable('guardTimerVar', { lastValue: 'B-current' });
+  await sleep(430); // A 的 300ms 防抖定时器早已到点（约 305ms），且 A 的节点也已结束（约 385ms）
+  const lastVal = (useWorkflowStore.getState().variables as any[]).find(v => v.name === 'guardTimerVar')?.lastValue;
+  await Promise.all([pA, pB]);
+  stopRunningFlow();
+  useUIStore.getState().setRunStatus('idle');
+  assert.equal(lastVal, 'B-current', `旧运行防抖定时器迟到覆盖了新运行变量：期望 B-current，实际 ${String(lastVal)}`);
+});
+
+test('runFlow 旧运行迟到 flushVarUpdates 与 onNodeError 不污染新运行变量与日志面板', async () => {
+  registerExecutor('test.guardFlushOldReg', async (ctx: any) => {
+    ctx.setVariable('guardFlushVar', 'A-stale-flush'); // 写入防抖队列（300ms 后才到点）
+    await sleep(100);
+    throw new Error('A-late-boom-sentinel'); // 在防抖窗口内抛错，触发 onNodeError 与 catch 的 flushVarUpdates
+  });
+  registerExecutor('test.guardFlushIdleBReg', async () => { await sleep(300); return { ok: true }; });
+
+  useUIStore.getState().setRunStatus('idle');
+  useWorkflowStore.setState({
+    nodes: [node('start', 'start'), node('oldFlushN', 'test.guardFlushOldReg'), node('end', 'flow.end')],
+    edges: [edge('start', 'oldFlushN'), edge('oldFlushN', 'end')],
+    variables: [{ name: 'guardFlushVar', type: 'string', defaultValue: '', lastValue: 'init' } as any],
+  } as any);
+  const pA = runFlow({});
+  await sleep(30);
+  stopRunningFlow();
+
+  useWorkflowStore.setState({
+    nodes: [node('start', 'start'), node('idleBFN', 'test.guardFlushIdleBReg'), node('end', 'flow.end')],
+    edges: [edge('start', 'idleBFN'), edge('idleBFN', 'end')],
+  } as any);
+  const pB = runFlow({});
+  useWorkflowStore.getState().updateVariable('guardFlushVar', { lastValue: 'B-current' });
+  useUIStore.getState().clearLogs();
+
+  await sleep(160); // 此时 A 已抛错收尾（约 t=130ms），但 A 的防抖定时器原计划（t≈305ms）尚未到点
+  await Promise.all([pA, pB]);
+  await sleep(150); // 再等过原定防抖时间点，确认无残留定时器二次污染
+  const lastVal = (useWorkflowStore.getState().variables as any[]).find(v => v.name === 'guardFlushVar')?.lastValue;
+  const logBlob = JSON.stringify(useUIStore.getState().logs);
+  const resBlob = JSON.stringify(useUIStore.getState().runResults);
+  stopRunningFlow();
+  useUIStore.getState().setRunStatus('idle');
+  assert.equal(lastVal, 'B-current', `旧运行 flushVarUpdates 覆盖了新运行变量：期望 B-current，实际 ${String(lastVal)}`);
+  assert.ok(!logBlob.includes('A-late-boom-sentinel'), '旧运行的 onNodeError 把迟到错误写进了新运行日志面板');
+  assert.ok(!resBlob.includes('A-late-boom-sentinel'), '旧运行的 onNodeError 把迟到错误写进了节点运行结果面板');
+});
+
 async function main() {
   let pass = 0, fail = 0;
   for (const [name, fn] of tests) {

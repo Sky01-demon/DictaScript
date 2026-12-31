@@ -17,7 +17,6 @@ await build({
   outfile,
   external: ['node-cron', 'playwright', 'playwright-core'],
   alias: {
-    electron: path.join(here, 'electron-stub.cjs'),
     antd: path.join(here, 'antd-check-stub.cjs'),
   },
   logLevel: 'silent',
