@@ -68,7 +68,18 @@ npm run electron:build
 
 ## DictaScript 语音助手
 
-位于 `desktop-agent/`，是一个独立的 Windows 桌面浮窗（pywebview/WebView2）：
+位于 `desktop-agent/`，是平台随包的 Windows 桌面浮窗（pywebview/WebView2）：
+
+### 平台随包版与独立桌面助手
+
+平台工具栏打开的是随包版（启动安装目录中的 `voice-assistant\DictaScript 语音助手.exe`）。另有一个维护在[单独仓库](https://github.com/Sky01-demon/DictaScript-VoiceAssistant)的独立桌面助手发行版。两者入口、默认热键和设置均不互通：
+
+| 想使用哪一份 | 从哪里打开 | 默认语音热键 | 设置与脚本 |
+| --- | --- | --- | --- |
+| 平台随包语音助手 | 平台工具栏，启动安装目录中的随包程序 | `Ctrl+Alt+V` | 默认复用平台 AI 配置；其他设置与数据由随包助手单独保存 |
+| [独立桌面助手](https://github.com/Sky01-demon/DictaScript-VoiceAssistant) | [独立版 Releases](https://github.com/Sky01-demon/DictaScript-VoiceAssistant/releases) 的安装包或便携包 | `Ctrl+Alt+D` | 程序、模型设置和脚本库均独立，不会自动沿用平台的配置或脚本 |
+
+随包助手默认读取平台 AI 配置（`%APPDATA%\free-rpa\ai-config.json`）；它自己的设置文件默认是 `%APPDATA%\free-rpa\desktop-agent.json`，数据与脚本默认在 `%USERPROFILE%\rpa-agent-data`（可用环境变量覆盖）。独立版的设置和脚本不会与随包版自动同步。
 
 - 本地语音识别：默认离线 **SenseVoiceSmall int8**（sherpa-onnx）；说完约 0.5 秒静音自动结束（Silero VAD）；也支持 SAPI / 云端 / 本地 OpenAI 兼容识别路线。
 - 输入方式：语音或直接打字；快捷指令走本机确定性路由，不截图、不调用模型。
