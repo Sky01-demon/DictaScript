@@ -106,10 +106,17 @@ export class WorkflowEngine {
     const adjacency = new Map<string, string[]>();
     const edgeMap = new Map<string, Edge>();
 
+    // 按源节点单次建立出边索引，避免每个节点都扫描一遍全部连线（O(V×E) → O(V+E)）。
+    // 只给真实存在的节点建列表（与原实现忽略未知源连线一致），并保留连线输入顺序和重复边。
+    for (const node of nodes) edgesBySource.set(node.id, []);
+    for (const edge of edges) {
+      const outgoingEdges = edgesBySource.get(edge.source);
+      if (outgoingEdges) outgoingEdges.push(edge);
+    }
+
     // Build executable nodes
     for (const node of nodes) {
-      const outgoingEdges = edges.filter(e => e.source === node.id);
-      edgesBySource.set(node.id, outgoingEdges);
+      const outgoingEdges = edgesBySource.get(node.id) || [];
 
       // Determine source handles (for conditional branching)
       const sourceHandles = [...new Set(outgoingEdges.map(e => e.sourceHandle || 'default'))];
