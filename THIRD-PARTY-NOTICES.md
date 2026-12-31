@@ -1,6 +1,6 @@
 # 第三方许可与声明
 
-本文件是 0.9.0 发布包的工程清单，**不是法律意见**。项目自身代码按 Apache License 2.0 授权；随 Release 安装包分发的第三方组件、构建工具和语音模型仍按各自许可授权，不因本项目的 Apache-2.0 许可而改变。第三方依赖的版本与许可以其安装元数据、包内 LICENSE 原文及下述许可材料为准。
+本文件是 0.9.1 发布包的工程清单，**不是法律意见**。项目自身代码按 Apache License 2.0 授权；随 Release 安装包分发的第三方组件、构建工具和语音模型仍按各自许可授权，不因本项目的 Apache-2.0 许可而改变。第三方依赖的版本与许可以其安装元数据、包内 LICENSE 原文及下述许可材料为准。
 
 ## 1. 项目许可与范围
 
@@ -14,7 +14,7 @@
 | 事项 | 状态/要求 |
 | --- | --- |
 | **pynput（LGPLv3）** | 已从主平台 Nuitka 运行时的编译输入中移出：`src-python/pyproject.toml` 使用 `--nofollow-import-to=pynput`；`scripts/tauri-build.mjs` 把 venv 中未修改的 `pynput` 源码复制到 `runtime/vendor/pynput` 并附 `COPYING.LGPL`。分发时保留源码与许可，允许用户替换该库。 |
-| **SenseVoiceSmall int8 模型** | 不在源码仓库中；随 0.9.0 Release 安装包分发。`model.int8.onnx` 与 `tokens.txt` 来自 k2-fsa/sherpa-onnx 的 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17` 发布，是 SenseVoiceSmall 的 ONNX/INT8 衍生权重。官方 `SenseVoiceSmall` 许可说明确认适用 FunASR Model Open Source License Agreement v1.1，并允许商业使用及随安装包分发 ONNX/INT8 等衍生权重；使用时须署名并保留模型名称。见 [licenses/README.md](licenses/README.md)、`licenses/SenseVoiceSmall-MODEL_LICENSE.md` 与 `licenses/FunASR-MODEL_LICENSE.txt`。 |
+| **SenseVoiceSmall int8 模型** | 不在源码仓库中；随 0.9.1 Release 安装包分发。`model.int8.onnx` 与 `tokens.txt` 来自 k2-fsa/sherpa-onnx 的 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17` 发布，是 SenseVoiceSmall 的 ONNX/INT8 衍生权重。官方 `SenseVoiceSmall` 许可说明确认适用 FunASR Model Open Source License Agreement v1.1，并允许商业使用及随安装包分发 ONNX/INT8 等衍生权重；使用时须署名并保留模型名称。见 [licenses/README.md](licenses/README.md)、`licenses/SenseVoiceSmall-MODEL_LICENSE.md` 与 `licenses/FunASR-MODEL_LICENSE.txt`。 |
 | **Silero VAD** | 随语音助手分发的 `silero_vad.onnx` 为 Silero VAD 模型，MIT License，Copyright (c) 2020-present Silero Team；见 `licenses/Silero-VAD-LICENSE.txt`。 |
 | **sherpa-onnx** | 语音识别运行时/工具，Apache-2.0；见 `licenses/sherpa-onnx-LICENSE.txt`。 |
 | **PyInstaller（语音 EXE 构建工具）** | 仅构建期使用；语音 PYZ 中已排除 `PyInstaller`、`altgraph`、`pefile`、`win32ctypes`、`setuptools`。PyInstaller 为 GPLv2-or-later 且带 bootloader 例外；许可文本见 `licenses/build-tools/PyInstaller-COPYING.txt` 与 `PyInstaller-hooks-contrib-LICENSE.txt`。 |
@@ -24,7 +24,7 @@
 
 ## 3. 语音模型文件与许可
 
-以下文件随 0.9.0 Release 安装包位于 `voice-assistant/_internal/models/sensevoice-int8/`；源码仓库不提交这些权重。
+以下文件随 0.9.1 Release 安装包位于 `voice-assistant/_internal/models/sensevoice-int8/`；源码仓库不提交这些权重。
 
 | 文件 | 大小（字节） | SHA-256 | 来源与许可 |
 | --- | ---: | --- | --- |
@@ -78,4 +78,5 @@ SenseVoiceSmall 署名：
 
 - Python：读取 `importlib.metadata.distributions()` 的 `Name/Version/License*/Classifier`；npm：从 `package-lock.json` 的 `packages[].license` 汇总；Rust：从 `cargo metadata`（当前 Windows 目标）汇总。清单见 `licenses/*.csv`。
 - 2026-12-30 对 0.9.0 Release 安装包核对：模型文件哈希与上表一致；安装包包含 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md` 与 `licenses/`。安装包未做 Authenticode 代码签名。
+- 2026-12-31 对 0.9.1 Release 安装包核对：模型文件哈希与上表一致；安装包包含 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md` 与 `licenses/`。安装包未做 Authenticode 代码签名。
 - 本文件是工程清单，不是法律意见；未覆盖的模型/二进制/工具链条款，以相应权利人许可原文为准。

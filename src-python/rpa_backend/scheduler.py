@@ -210,7 +210,7 @@ class Scheduler:
         self,
         store_path: Optional[str] = None,
         logs_root: Optional[str] = None,
-        app_version: str = "0.9.0",
+        app_version: str = "0.9.1",
         notify_enabled: bool = True,
     ):
         from .platform_utils import get_app_data_dir
