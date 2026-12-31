@@ -68,7 +68,7 @@ export async function runE2E() {
   const base = `http://127.0.0.1:${port}`;
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free-rpa-e2e-'));
 
-  // 模拟桌面版文件 IPC（真实实现走主进程 fs，这里直连 fs 等价）
+  // 模拟桌面桥接文件 IPC（真实实现走桌面后端，这里直连 fs 等价）
   const g: any = globalThis;
   g.window = {
     electronAPI: {

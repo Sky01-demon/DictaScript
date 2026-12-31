@@ -1,6 +1,6 @@
-"""文件/目录操作与文件读写（供 Tauri 版主编辑器替代 Electron IPC 的 fs:* / file-* 通道）。
+"""文件/目录操作与文件读写（供 Tauri 版主编辑器使用的 fs:* / file-* 通道）。
 
-返回结构与旧版 Electron IPC 保持一致（fsExists/fsCopy/... 的字段名），前端兼容层与既有执行器无需改动。
+返回结构保持现有桌面桥接的字段名（fsExists/fsCopy/...），前端兼容层与既有执行器无需改动。
 """
 from __future__ import annotations
 
@@ -132,7 +132,27 @@ def _move_to_recycle_bin(path: str) -> tuple[bool, str]:
     会弹系统对话框，所以静默 + 不确认。调用失败就返回错误，调用方不得偷偷改成永久删除。
     """
     if os.name != "nt":
-        return False, "回收站仅支持 Windows；当前系统不能安全地执行该删除"
+        import time as _time
+        from .platform_utils import IS_MACOS, escape_applescript_string, run_osascript
+        if IS_MACOS:
+            abs_target = os.path.abspath(path)
+            escaped = escape_applescript_string(abs_target)
+            rc, _, err = run_osascript(f'tell application "Finder" to delete POSIX file "{escaped}"', timeout=15)
+            if rc == 0 and not os.path.exists(abs_target):
+                return True, ""
+            try:
+                trash_dir = os.path.join(os.path.expanduser("~"), ".Trash")
+                os.makedirs(trash_dir, exist_ok=True)
+                base_name = os.path.basename(abs_target.rstrip(os.sep))
+                dest = os.path.join(trash_dir, base_name)
+                if os.path.exists(dest):
+                    stem, ext = os.path.splitext(base_name)
+                    dest = os.path.join(trash_dir, f"{stem}_{int(_time.time())}{ext}")
+                shutil.move(abs_target, dest)
+                return True, ""
+            except Exception as exc:  # noqa: BLE001
+                return False, f"移入 macOS 废纸篓失败：{exc or err}"
+        return False, "回收站仅支持 Windows 与 macOS；当前系统不能安全地执行该删除"
     try:
         from ctypes import wintypes
 
@@ -253,21 +273,24 @@ def path_op(operation: str, path1: str = "", path2: str = "") -> dict:
     b = str(path2 or "")
     try:
         op = str(operation or "join")
+        # Windows 保持 ntpath 语义；macOS/Linux 用本机 os.path（POSIX 分隔符）。
+        import sys as _sys
+        _p = ntpath if _sys.platform == "win32" else os.path
         if op == "join":
-            return {"result": ntpath.join(a, b)}
+            return {"result": _p.join(a, b)}
         if op == "dirname":
-            return {"result": ntpath.dirname(a)}
+            return {"result": _p.dirname(a)}
         if op == "basename":
-            return {"result": ntpath.basename(a)}
+            return {"result": _p.basename(a)}
         if op == "extname":
-            return {"result": ntpath.splitext(a)[1]}
+            return {"result": _p.splitext(a)[1]}
         if op == "absolute":
             return {"result": os.path.abspath(a)}
         if op == "relative":
             # 与 Node path.relative(a, b) 语义一致：从 a 到 b 的相对路径
-            return {"result": ntpath.relpath(b, a) if b else a}
+            return {"result": _p.relpath(b, a) if b else a}
         if op == "normalize":
-            return {"result": ntpath.normpath(a)}
+            return {"result": _p.normpath(a)}
         return {"result": a, "error": f"未知路径操作: {op}"}
     except Exception as exc:
         return {"result": a, "error": str(exc)}

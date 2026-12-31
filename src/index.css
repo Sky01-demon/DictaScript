@@ -732,6 +732,10 @@ body,
   flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
+  /* 中文按标点/词边界换行，避免把「插件」这类词从中间拆成孤字行 */
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 /* ============================================================================

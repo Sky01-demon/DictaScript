@@ -10,7 +10,7 @@ import { applyThemeTokens, buildAntdTheme } from './theme/palette';
 import { isTauriRuntime } from './utils/runtime';
 
 const App: React.FC = () => {
-  // 运行器模式：Electron 用 ?autorun=1；Tauri 下由 Rust 壳判断（--run-robot 或 exe 同级 robot.json）
+  // 运行器模式：URL 参数 ?autorun=1 可直接进入；Tauri 下还由 Rust 壳判断（--run-robot 或 exe 同级 robot.json）
   // 判断完成前先不渲染，避免机器人窗口里闪一下主编辑器。
   const urlRunner = new URLSearchParams(window.location.search).get('autorun') === '1';
   const [isRunner, setIsRunner] = React.useState<boolean | null>(urlRunner ? true : (isTauriRuntime() ? null : false));

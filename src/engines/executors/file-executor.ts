@@ -103,7 +103,7 @@ export function registerFileExecutors(register: RegisterFn) {
       }
     }
 
-    ctx.log('warn', 'ℹ️ 文件读取需要 Electron 环境或 HTTP URL');
+    ctx.log('warn', 'ℹ️ 文件读取需要桌面版或 HTTP URL');
     return { content: '' };
   });
 
@@ -128,7 +128,7 @@ export function registerFileExecutors(register: RegisterFn) {
       }
     }
 
-    if (typeof document === 'undefined') { ctx.log('warn', 'ℹ️ 文件写入需要 Electron 环境'); return { success: false }; }
+    if (typeof document === 'undefined') { ctx.log('warn', 'ℹ️ 文件写入需要桌面版'); return { success: false }; }
     try {
       const blob = new Blob([content ?? ''], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
@@ -161,7 +161,7 @@ export function registerFileExecutors(register: RegisterFn) {
         bytes = new Uint8Array(await res.arrayBuffer());
       } else {
         const api = getApi();
-        if (!api?.readFile) { ctx.log('warn', 'ℹ️ 读取Excel需要 Electron 环境或 HTTP URL'); return { data: [], headers: [] }; }
+        if (!api?.readFile) { ctx.log('warn', 'ℹ️ 读取Excel需要桌面版或 HTTP URL'); return { data: [], headers: [] }; }
         bytes = base64ToBytes(await api.readFile(filePath, 'base64'));
       }
 
@@ -210,7 +210,7 @@ export function registerFileExecutors(register: RegisterFn) {
 
       const bytes = await buildXlsx([{ name: sheetName, rows }], startCell);
       const api = getApi();
-      if (!api?.writeFile) { ctx.log('warn', 'ℹ️ 写入Excel需要 Electron 环境'); return { success: false }; }
+      if (!api?.writeFile) { ctx.log('warn', 'ℹ️ 写入Excel需要桌面版'); return { success: false }; }
       await api.writeFile(filePath, bytesToBase64(bytes), { encoding: 'base64', mode: 'overwrite' });
       ctx.log('success', `✅ 已写入 ${rows.length} 行到 ${filePath}`);
       return { success: true, path: filePath, rowCount: rows.length };
@@ -247,7 +247,7 @@ export function registerFileExecutors(register: RegisterFn) {
         return { data: [], headers: [], error: err.message };
       }
     } else {
-      ctx.log('warn', 'ℹ️ CSV读取需要 Electron 环境或 HTTP URL');
+      ctx.log('warn', 'ℹ️ CSV读取需要桌面版或 HTTP URL');
       return { data: [], headers: [] };
     }
 
@@ -267,7 +267,7 @@ export function registerFileExecutors(register: RegisterFn) {
   const needFs = (ctx: ExecutionContext): any => {
     const api = getApi();
     if (!api?.fsExists) {
-      ctx.log('warn', 'ℹ️ 文件操作需要 Electron 桌面版（当前环境不可用，已跳过）');
+      ctx.log('warn', 'ℹ️ 文件操作需要桌面版（当前环境不可用，已跳过）');
       return null;
     }
     return api;
@@ -278,7 +278,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const target = ctx.config.target;
     const overwrite = ctx.config.overwrite !== false;
     const api = needFs(ctx);
-    if (!api) return { path: '', success: false, error: '需要 Electron 桌面版' };
+    if (!api) return { path: '', success: false, error: '需要桌面版' };
     if (!source || !target) { ctx.log('warn', 'ℹ️ 请填写源路径与目标路径'); return { path: '', success: false }; }
     const res = await api.fsCopy(source, target, overwrite);
     if (res?.success === false) { ctx.log('warn', `ℹ️ 复制失败：${res.error}`); return { path: target, success: false, error: res.error }; }
@@ -291,7 +291,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const target = ctx.config.target;
     const overwrite = ctx.config.overwrite !== false;
     const api = needFs(ctx);
-    if (!api) return { path: '', success: false, error: '需要 Electron 桌面版' };
+    if (!api) return { path: '', success: false, error: '需要桌面版' };
     if (!source || !target) { ctx.log('warn', 'ℹ️ 请填写源路径与目标路径'); return { path: '', success: false }; }
     const res = await api.fsMove(source, target, overwrite);
     if (res?.success === false) { ctx.log('warn', `ℹ️ 移动失败：${res.error}`); return { path: target, success: false, error: res.error }; }
@@ -303,7 +303,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const target = ctx.config.target;
     const useTrash = ctx.config.useTrash !== false;
     const api = needFs(ctx);
-    if (!api) return { success: false, error: '需要 Electron 桌面版' };
+    if (!api) return { success: false, error: '需要桌面版' };
     if (!target) { ctx.log('warn', 'ℹ️ 请填写要删除的路径'); return { success: false }; }
     const res = await api.fsDelete(target, useTrash);
     if (res?.missing) { ctx.log('warn', `ℹ️ 路径不存在，已跳过：${target}`); return { success: false, missing: true }; }
@@ -318,7 +318,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const dirPath = ctx.config.dirPath;
     const recursive = ctx.config.recursive !== false;
     const api = needFs(ctx);
-    if (!api) return { path: '', success: false, error: '需要 Electron 桌面版' };
+    if (!api) return { path: '', success: false, error: '需要桌面版' };
     if (!dirPath) { ctx.log('warn', 'ℹ️ 请填写文件夹路径'); return { path: '', success: false }; }
     const res = await api.fsMkdir(dirPath, recursive);
     if (res?.success === false) { ctx.log('warn', `ℹ️ 创建失败：${res.error}`); return { path: dirPath, success: false, error: res.error }; }
@@ -332,7 +332,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const api = needFs(ctx);
     if (!api) {
       if (resultVar) ctx.setVariable(resultVar, false);
-      return { exists: false, isDir: false, size: 0, error: '需要 Electron 桌面版' };
+      return { exists: false, isDir: false, size: 0, error: '需要桌面版' };
     }
     if (!target) { ctx.log('warn', 'ℹ️ 请填写要判断的路径'); return { exists: false, isDir: false, size: 0 }; }
     const res = await api.fsExists(target);
@@ -348,7 +348,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const recursive = ctx.config.recursive === true;
     const resultVar = ctx.config.resultVariable;
     const api = needFs(ctx);
-    if (!api) return { files: [], dirs: [], count: 0, error: '需要 Electron 桌面版' };
+    if (!api) return { files: [], dirs: [], count: 0, error: '需要桌面版' };
     if (!dirPath) { ctx.log('warn', 'ℹ️ 请填写文件夹路径'); return { files: [], dirs: [], count: 0 }; }
     const res = await api.fsList(dirPath, { filter: filter || '', recursive });
     const files: string[] = res?.files || [];
@@ -365,8 +365,8 @@ export function registerFileExecutors(register: RegisterFn) {
     const resultVar = ctx.config.resultVariable;
     const api = needFs(ctx);
     if (!api?.fsPath) {
-      ctx.log('warn', 'ℹ️ 路径操作需要 Electron 桌面版（当前环境不可用）');
-      return { result: String(path1 ?? ''), error: '需要 Electron 桌面版' };
+      ctx.log('warn', 'ℹ️ 路径操作需要桌面版（当前环境不可用）');
+      return { result: String(path1 ?? ''), error: '需要桌面版' };
     }
     const res = await api.fsPath(operation, String(path1 ?? ''), String(path2 ?? ''));
     const result = String(res?.result ?? '');
@@ -381,7 +381,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const source = ctx.config.source;
     const target = ctx.config.target;
     const api = needFs(ctx);
-    if (!api) return { path: '', count: 0, error: '需要 Electron 桌面版' };
+    if (!api) return { path: '', count: 0, error: '需要桌面版' };
     if (!source || !target) { ctx.log('warn', 'ℹ️ 请填写源路径与目标路径'); return { path: '', count: 0 }; }
 
     try {
@@ -450,7 +450,7 @@ export function registerFileExecutors(register: RegisterFn) {
     const dryRun = ctx.config.dryRun !== false;
     const resultVar = ctx.config.resultVariable;
     const api = needFs(ctx);
-    if (!api) return { renamed: [], count: 0, dryRun, error: '需要 Electron 桌面版' };
+    if (!api) return { renamed: [], count: 0, dryRun, error: '需要桌面版' };
     if (!dirPath) { ctx.log('warn', 'ℹ️ 请填写文件夹路径'); return { renamed: [], count: 0, dryRun }; }
 
     // 目录里全部文件名（不带过滤）：重名判断要拿它当底，否则「目标名被过滤条件外的一个文件占着」＝试运行允诺、真跑才发现写不进去

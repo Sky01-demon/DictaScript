@@ -1,8 +1,8 @@
 /**
- * 流程运行器：机器人（导出的 EXE / --run-robot）与定时任务共用的运行界面。
+ * 流程运行器：机器人（导出的 EXE / --run-robot / robot.json）的运行界面。
  *
  * 只负责「跑起来并显示结果」：跑什么由主进程通过 runner.source() 告知
- * （机器人模式给 robot.json 里的流程，定时任务给任务绑定的流程文件），
+ * （机器人模式给 robot.json 里的流程），
  * 跑完回报 runner.finished()，机器人模式还会把日志落盘成 robot.log。
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -22,18 +22,28 @@ const FlowRunner: React.FC = () => {
   const [title, setTitle] = useState('流程');
   const [kind, setKind] = useState<'robot' | 'schedule' | null>(null);
   const [appVersion, setAppVersion] = useState('');
-  const [status, setStatus] = useState<'running' | 'success' | 'failed' | 'error'>('running');
+  const [status, setStatus] = useState<'running' | 'success' | 'failed' | 'cancelled' | 'error'>('running');
   const [logs, setLogs] = useState<string[]>([]);
   const engineRef = useRef<WorkflowEngine | null>(null);
   const startedRef = useRef(false);
+  const finishedRef = useRef(false);
 
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
 
+    // 终态只能上报一次：成功、失败、取消共用这里，最后一次收尾不会覆盖或重复通知宿主。
+    const finishOnce = async (api: any, ok: boolean, message: string, cancelled = false) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      try {
+        await api?.finished?.(ok, message, cancelled);
+      } catch { /* 上报失败不改变窗口终态，也不能触发第二次终态上报 */ }
+    };
+
     (async () => {
       const api = (window as any).electronAPI?.runner;
-      if (!api?.source) { setStatus('error'); setLogs(['[error] 运行器需要 Electron 桌面版']); return; }
+      if (!api?.source) { setStatus('error'); setLogs(['[error] 运行器需要桌面版']); return; }
 
       const info: RunnerSource | null = await api.source();
       if (!info) { window.close(); return; }
@@ -47,7 +57,7 @@ const FlowRunner: React.FC = () => {
       } catch (err: any) {
         setStatus('failed');
         setLogs((p) => [...p, `[error] 流程文件解析失败: ${err.message}`]);
-        await api.finished(false, `流程文件解析失败: ${err.message}`);
+        await finishOnce(api, false, `流程文件解析失败: ${err.message}`);
         return;
       }
 
@@ -63,22 +73,37 @@ const FlowRunner: React.FC = () => {
             void api.log?.(line);
           },
         });
-        setStatus('success');
-        await api.finished(true, '运行成功');
       } catch (err: any) {
         setStatus('failed');
         setLogs((prev) => [...prev, `[error] 运行失败: ${err.message}`]);
-        await api.finished(false, `运行失败: ${err.message}`);
+        await finishOnce(api, false, `运行失败: ${err.message}`);
+        return;
       }
+
+      // engine.run() 遇 STOP_REQUESTED 会正常 resolve；此时不能按「运行成功」收尾。
+      if (engine.wasStopped()) {
+        setStatus('cancelled');
+        await finishOnce(api, false, '用户主动停止', true);
+        return;
+      }
+      setStatus('success');
+      await finishOnce(api, true, '运行成功');
     })().catch(async (err: any) => {
       setStatus('error');
       setLogs((prev) => [...prev, `[error] 运行器异常: ${err.message}`]);
-      await (window as any).electronAPI?.runner?.finished(false, `运行器异常: ${err.message}`);
+      await finishOnce((window as any).electronAPI?.runner, false, `运行器异常: ${err.message}`);
     });
   }, []);
 
-  const color = status === 'running' ? '#1677ff' : status === 'success' ? '#52c41a' : '#ff4d4f';
-  const text = status === 'running' ? '运行中...' : status === 'success' ? '运行成功' : status === 'failed' ? '运行失败' : '运行器异常';
+  const color = status === 'running' ? '#1677ff'
+    : status === 'success' ? '#52c41a'
+      : status === 'cancelled' ? '#faad14'
+        : '#ff4d4f';
+  const text = status === 'running' ? '运行中...'
+    : status === 'success' ? '运行成功'
+      : status === 'cancelled' ? '运行已停止'
+        : status === 'failed' ? '运行失败'
+          : '运行器异常';
 
   return (
     <div className="w-full h-full flex flex-col" style={{ background: 'var(--bg-panel)', color: 'var(--text-1)' }}>

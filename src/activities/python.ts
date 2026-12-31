@@ -3,7 +3,7 @@ import { ActivityDefinition } from '../types';
 /**
  * Python 组件：跑自定义脚本 / 调自定义模块里的函数 / pip 装包 / 环境检查。
  *
- * 真正执行在主进程（electron/python-manager.ts），这里只描述面板字段与输出，
+ * 真正执行在桌面后端，这里只描述面板字段与输出，
  * 由 src/engines/executors/python-executor.ts 翻译成 electronAPI.python.* 调用。
  */
 export const pythonActivities: ActivityDefinition[] = [

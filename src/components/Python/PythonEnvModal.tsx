@@ -10,7 +10,7 @@ import { resolveMirrorUrl, parsePackageSpecs } from '../../engines/executors/pyt
  *   3. 装包：包名或 requirements.txt + 国内镜像 + 升级/用户目录开关，输出原样贴出来；
  *   4. 自定义模块目录：丢 .py 进去，流程里直接 import。
  *
- * 所有真实动作都在主进程（electron/python-manager.ts），这里只经 electronAPI.python.* 调用。
+ * 所有真实动作都在桌面后端，这里只经 electronAPI.python.* 调用。
  */
 interface PythonEnvModalProps {
   open: boolean;
@@ -106,7 +106,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
 
   const handleSelectInterpreterFile = async () => {
     const picker = (window as any).electronAPI?.selectPath;
-    if (!picker) { message.warning('需要在 Electron 桌面版里选文件'); return; }
+    if (!picker) { message.warning('需要在桌面版里选文件'); return; }
     const res = await picker({ mode: 'openFile', title: '选择 python.exe' });
     const picked = res?.paths?.[0];
     if (picked) {
@@ -122,7 +122,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
     // （别把整段文本当一个包名丢给 pip，那样 "requests,pandas" 会直接报 Invalid requirement）
     const specs = parsePackageSpecs(installInput);
     if (!specs.packages.length && !specs.requirements) { message.warning('请填要安装的包名，或 requirements.txt 的路径'); return; }
-    if (!api?.pipInstall) { message.warning('安装 Python 包需要在 Electron 桌面版中运行'); return; }
+    if (!api?.pipInstall) { message.warning('安装 Python 包需要在桌面版中运行'); return; }
     setInstalling(true);
     setInstallLog('正在安装，请稍等…\n');
     try {
@@ -200,7 +200,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
       styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
     >
       {noDesktop ? (
-        <div style={hintStyle}>Python 环境管理需要在 Electron 桌面版中使用（npm run electron:dev 或打包后的 exe）。</div>
+        <div style={hintStyle}>Python 环境管理需要在桌面版中使用（请从 DictaScript 桌面版打开）。</div>
       ) : (
         <div className="flex flex-col gap-3">
           {/* 解释器 */}

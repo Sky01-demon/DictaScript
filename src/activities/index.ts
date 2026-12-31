@@ -59,7 +59,7 @@ export const allActivities: ActivityDefinition[] = [
   ...pythonActivities,
 ];
 
-/** 仅在 DictaScript（Tauri 2 + Python 后端）中可用的分组；Electron 版组件库会隐藏它们。 */
+/** 仅在 DictaScript（Tauri 2 + Python 后端）中可用的分组；纯浏览器预览的组件库会隐藏它们。 */
 export const NEXT_ONLY_CATEGORIES = ['uia', 'ai'];
 
 /** Next 版里尚未迁移（P2 计划）的分组/组件：组件库隐藏，AI 生成流程也不选它们，避免生成跑不起来的流程。 */

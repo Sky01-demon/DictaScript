@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Window};
+use tauri::{AppHandle, Manager, Window};
 
 /// 无边框窗口的最小化 / 最大化切换 / 关闭 / 从最小化恢复（编辑器工具栏的自绘窗口按钮用）。
 #[tauri::command]
@@ -63,6 +63,8 @@ struct LogOpts {
 struct FinishedOpts {
     success: bool,
     message: String,
+    #[serde(default)]
+    cancelled: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -209,18 +211,22 @@ fn robot_log(opts: LogOpts) -> Result<(), String> {
 }
 
 /// 机器人运行结束：写 robot.log 收尾；命令行/计划任务模式按结果设置退出码并自动退出。
+/// 退出码：0 成功 / 1 失败 / 130 用户主动停止。
 #[tauri::command]
 fn robot_finished(app: AppHandle, opts: FinishedOpts) -> Result<(), String> {
     let Some((_, auto_close)) = robot_mode() else {
         return Ok(());
     };
-    if opts.success {
+    if opts.cancelled {
+        append_robot_log(&format!("[robot] 运行已停止{}", if opts.message.is_empty() { String::new() } else { format!("：{}", opts.message) }));
+    } else if opts.success {
         append_robot_log(&format!("[robot] 运行成功{}", if opts.message.is_empty() { String::new() } else { format!("：{}", opts.message) }));
     } else {
         append_robot_log(&format!("[robot] 运行失败：{}", if opts.message.is_empty() { "未知错误".to_string() } else { opts.message }));
     }
     if auto_close {
-        let code = if opts.success { 0 } else { 1 };
+        // 130 与常见的 SIGINT 退出约定一致：既区别于普通失败，也绝不能被脚本当作成功。
+        let code = if opts.cancelled { 130 } else if opts.success { 0 } else { 1 };
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(700));
             app.exit(code);
@@ -491,6 +497,22 @@ pub fn run() {
             robot_export,
             reveal_path
         ])
-        .run(context)
-        .expect("error while running DictaScript");
+        .build(context)
+        .expect("error while building DictaScript")
+        .run(|app, event| {
+            // macOS：无边框窗口最小化后从窗口列表/CGWindowList 里彻底消失，
+            // 用户点 Dock 图标时系统发 Reopen —— 这里把窗口恢复出来，作为唯一的找回入口。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {
+                if !has_visible_windows {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (&app, event);
+        });
 }

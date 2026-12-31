@@ -7,6 +7,7 @@
  *    脚本把 Rust/MinGW 工具链、Cargo target 与图标都放到纯 ASCII 路径，并用 TAURI_CONFIG 覆盖图标路径；
  *  - Tauri 的 [lib] 只能 crate-type = ["rlib"]（GNU ld 链接 cdylib 会报 export ordinal too large）；
  *  - release 模式要先 `tauri-runtime build` 用 Nuitka 生成加固的 Python 运行时（src-python/dist/runtime）。
+ *  - macOS / Linux：使用 PATH 上的 cargo/rustc，以及 src-python/.venv/bin/python（debug）。
  *
  * 用法：
  *   node scripts/tauri-build.mjs            # debug 构建（Python 以 venv 脚本运行，改后端立即生效）
@@ -27,6 +28,7 @@ const args = process.argv.slice(2);
 const release = args.includes('--release');
 const skipPy = args.includes('--skip-py');
 const noUi = args.includes('--no-ui');
+const isWin = process.platform === 'win32';
 
 // Fresh checkouts have no author-specific D:\ paths. Set RPA_TOOLCHAIN,
 // RPA_TARGET_DIR and RPA_ASSETS_DIR to ASCII-only directories (MinGW's
@@ -38,9 +40,26 @@ const assetsDir = process.env.RPA_ASSETS_DIR || path.join(buildHome, 'assets');
 const cargoHome = path.join(toolchain, 'cargo');
 const rustupHome = path.join(toolchain, 'rustup');
 const mingwBin = path.join(toolchain, 'msys2', 'msys64', 'mingw64', 'bin');
-const cargo = path.join(cargoHome, 'bin', 'cargo.exe');
-const gcc = path.join(mingwBin, 'gcc.exe');
-const gxx = path.join(mingwBin, 'g++.exe');
+function which(cmd) {
+  const finder = isWin ? 'where' : 'which';
+  const res = spawnSync(finder, [cmd], { encoding: 'utf8' });
+  if (res.status !== 0) return null;
+  const line = String(res.stdout || '').split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+  return line || null;
+}
+
+function resolveCargo() {
+  if (isWin) return path.join(cargoHome, 'bin', 'cargo.exe');
+  return which('cargo') || path.join(os.homedir(), '.cargo', 'bin', 'cargo');
+}
+
+function resolvePythonVenv() {
+  if (process.env.RPA_TAURI_PYTHON) return process.env.RPA_TAURI_PYTHON;
+  if (isWin) return path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
+  return path.join(repo, 'src-python', '.venv', 'bin', 'python');
+}
+
+const cargo = resolveCargo();
 
 function fail(msg) {
   console.error('\n[tauri-build] ' + msg);
@@ -61,21 +80,30 @@ function run(cmd, cmdArgs, opts = {}) {
 }
 
 // ---------- 0. 前置检查 ----------
-for (const [label, p] of [['cargo', cargo], ['gcc', gcc], ['g++', gxx]]) {
-  if (!fs.existsSync(p)) {
-    fail(
-      `找不到 ${label}：${p}\n` +
-        `请先准备工具链（Rust GNU + MSYS2 MinGW），或设置环境变量 RPA_TOOLCHAIN 指向包含 cargo/ 与 msys2/ 的目录。\n` +
-        `请准备 Rust GNU + MSYS2 MinGW 工具链，并将 RPA_TOOLCHAIN 指向包含 cargo/ 与 msys2/ 的目录。`,
-    );
+if (isWin) {
+  const gcc = path.join(mingwBin, 'gcc.exe');
+  const gxx = path.join(mingwBin, 'g++.exe');
+  for (const [label, p] of [['cargo', cargo], ['gcc', gcc], ['g++', gxx]]) {
+    if (!fs.existsSync(p)) {
+      fail(
+        `找不到 ${label}：${p}\n` +
+          `请先准备工具链（Rust GNU + MSYS2 MinGW），或设置环境变量 RPA_TOOLCHAIN 指向包含 cargo/ 与 msys2/ 的目录。\n` +
+          `请准备 Rust GNU + MSYS2 MinGW 工具链，并将 RPA_TOOLCHAIN 指向包含 cargo/ 与 msys2/ 的目录。`,
+      );
+    }
   }
-}
-const pyVenv = process.env.RPA_TAURI_PYTHON || path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
-if (!fs.existsSync(pyVenv)) {
+} else if (!fs.existsSync(cargo)) {
   fail(
-    `找不到 Python 虚拟环境：${pyVenv}\n` +
-      `请先创建：python -m venv src-python\\.venv 并安装 src-python\\pyproject.toml 中的 Python 后端依赖。`,
+    `找不到 cargo：${cargo}\n` +
+      `请先安装 Rust（https://rustup.rs），或把 cargo 放到 PATH。`,
   );
+}
+const pyVenv = resolvePythonVenv();
+if (!fs.existsSync(pyVenv)) {
+  const hint = isWin
+    ? '请先创建：python -m venv src-python\\.venv 并安装 src-python\\pyproject.toml 中的 Python 后端依赖。'
+    : '请先创建：cd src-python && uv sync --python 3.12（系统 python3 多为 3.9，后端要求 >=3.11）。';
+  fail(`找不到 Python 虚拟环境：${pyVenv}\n${hint}`);
 }
 
 // ---------- 1. 图标复制到 ASCII 路径（绕过 windres 的中文路径问题） ----------
@@ -93,21 +121,24 @@ const tauriConfig = JSON.stringify({
   },
 });
 
+const pathSep = isWin ? ';' : ':';
 const env = {
   ...process.env,
-  CARGO_HOME: cargoHome,
-  RUSTUP_HOME: rustupHome,
   CARGO_TARGET_DIR: targetDir,
-  PATH: [path.join(cargoHome, 'bin'), mingwBin, process.env.PATH || ''].join(';'),
-  CC: gcc,
-  CXX: gxx,
   TAURI_CONFIG: tauriConfig,
   PYTHONUTF8: '1',
   PYTHONIOENCODING: 'utf-8',
 };
-// 本会话可能带 ELECTRON_RUN_AS_NODE，对 Tauri 无影响，但避免继承到子进程造成混淆
-delete env.ELECTRON_RUN_AS_NODE;
-
+if (isWin) {
+  env.CARGO_HOME = cargoHome;
+  env.RUSTUP_HOME = rustupHome;
+  env.PATH = [path.join(cargoHome, 'bin'), mingwBin, process.env.PATH || ''].join(pathSep);
+  env.CC = path.join(mingwBin, 'gcc.exe');
+  env.CXX = path.join(mingwBin, 'g++.exe');
+} else {
+  const cargoBin = path.join(os.homedir(), '.cargo', 'bin');
+  env.PATH = [cargoBin, process.env.PATH || ''].join(pathSep);
+}
 // ---------- 2. 前端 ----------
 if (!noUi) {
   // 主编辑器（React + Vite）构建到 dist/，Tauri 壳（frontendDist=../dist）直接嵌入
@@ -116,6 +147,9 @@ if (!noUi) {
 
 // ---------- 3. Python 运行时（release 才需要 Nuitka 加固产物） ----------
 if (release && !skipPy) {
+  if (!isWin) {
+    fail('当前仓库的 Nuitka release 加固流水线面向 Windows（MinGW）。macOS/Linux 请先用 debug 构建验证。');
+  }
   const tr = path.join(repo, 'src-python', '.venv', 'Scripts', 'tauri-runtime.exe');
   if (!fs.existsSync(tr)) fail(`找不到 tauri-runtime：${tr}（请确认已安装 python-sdk）`);
   run(tr, ['build'], { cwd: path.join(repo, 'src-python'), env });
@@ -167,17 +201,24 @@ run(cargo, cargoArgs, { cwd: path.join(repo, 'src-tauri'), env });
 
 // ---------- 5. 收集产物 ----------
 const profile = release ? 'release' : 'debug';
-const builtExe = path.join(targetDir, profile, 'dictascript.exe');
+const builtName = isWin ? 'dictascript.exe' : 'dictascript';
+const builtExe = path.join(targetDir, profile, builtName);
 if (!fs.existsSync(builtExe)) fail(`构建结束但找不到产物：${builtExe}`);
 const outDir = path.join(repo, 'release-tauri');
 fs.mkdirSync(outDir, { recursive: true });
-const outExe = path.join(outDir, release ? 'DictaScript.exe' : 'DictaScript-debug.exe');
+const outName = isWin
+  ? (release ? 'DictaScript.exe' : 'DictaScript-debug.exe')
+  : (release ? 'DictaScript' : 'DictaScript-debug');
+const outExe = path.join(outDir, outName);
 fs.copyFileSync(builtExe, outExe);
+try { fs.chmodSync(outExe, 0o755); } catch {}
 console.log(`\n[tauri-build] ✅ 壳产物：${outExe}（${(fs.statSync(outExe).size / 1024 / 1024).toFixed(1)} MB）`);
+
 
 // Rust GNU 工具链下 webview2-com 以动态库方式加载 WebView2Loader.dll（MSVC 才是静态链接）；
 // cargo 会把该 DLL 放到 target/<profile>/，收集产物时必须一起带走，否则 release exe 启动会报
 // 「由于找不到 WebView2Loader.dll，无法继续执行代码」。
+if (isWin) {
 const wvLoader = path.join(targetDir, profile, 'WebView2Loader.dll');
 if (fs.existsSync(wvLoader)) {
   try {
@@ -191,6 +232,7 @@ if (fs.existsSync(wvLoader)) {
   }
 } else {
   console.log(`[tauri-build] ⚠️ 未找到 ${wvLoader}（如启动报 WebView2Loader.dll 缺失请检查）`);
+}
 }
 
 if (release) {
@@ -212,7 +254,10 @@ if (release) {
   } else {
     console.log(`[tauri-build] ⚠️ 未找到 ${runtimeSrc}，release exe 需要把 runtime 放到它旁边才能启动 Python 后端`);
   }
-  // 独立 PyInstaller 语音助手（release-voice 构建产物）。放进便携 release 的
+    if (!isWin) {
+    console.log('[tauri-build] 跳过 Windows 语音助手 release 复制（非 win32）');
+  } else {
+// 独立 PyInstaller 语音助手（release-voice 构建产物）。放进便携 release 的
   // voice-assistant/ 供 AI 助手面板入口和安装包 resources 共用。
   const voiceSrc = path.join(repo, 'release-voice', 'DictaScript-Voice');
   const voiceDst = path.join(outDir, 'voice-assistant');
@@ -236,5 +281,6 @@ if (release) {
   } else {
     fail(`未找到 ${voiceSrc} 下的 ${voiceExe}。请先运行 desktop-agent/build_voice_exe.py，避免发布旧版语音程序。`);
   }
+  }
 }
-console.log(`[tauri-build] 完成。debug 模式直接双击 exe 即可（依赖 src-python/.venv）；release 模式使用 Nuitka 加固运行时。`);
+console.log(`[tauri-build] 完成。debug 模式直接运行产物即可（依赖 src-python/.venv）；release 模式使用 Nuitka 加固运行时。`);

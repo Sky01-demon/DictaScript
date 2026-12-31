@@ -211,7 +211,6 @@ const env = {
   PYTHONUTF8: '1',
   PYTHONIOENCODING: 'utf-8',
 };
-delete env.ELECTRON_RUN_AS_NODE;
 delete env.TAURI_CONFIG; // 让 --config 生效（避免与旧的 TAURI_CONFIG 叠加）
 if (selfSigned) {
   // 让 Tauri bundler 的 verify / NSIS 阶段签名都走我们的自签名代理（不依赖 Windows SDK）

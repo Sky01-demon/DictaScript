@@ -10,7 +10,7 @@ await build({
   entryPoints: [path.join(here, 'e2e-intranet-workflow.ts')],
   bundle: true, platform: 'node', format: 'cjs', outfile,
   external: ['node-cron', 'playwright', 'playwright-core'],
-  alias: { electron: path.join(here, 'electron-stub.cjs') }, logLevel: 'silent',
+  logLevel: 'silent',
 });
 process.on('exit', () => { try { fs.unlinkSync(outfile); } catch { /* ignore */ } });
 await import(pathToFileURL(outfile).href);

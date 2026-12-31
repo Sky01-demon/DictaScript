@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * 生成 src-python/rpa_backend/picker_scripts.py：
- *  - 智能定位器直接复用 browser-extension/smart-locator.js（与 Electron 拾取器同源）；
- *  - 拾取器脚本（悬停高亮 + 点击返回候选 + Esc 取消）与 Electron browser-manager 的 PICKER_SCRIPT 同语义。
+ *  - 智能定位器直接复用 browser-extension/smart-locator.js（与浏览器插件同源）；
+ *  - 拾取器脚本（悬停高亮 + 点击返回候选 + Esc 取消）供 Tauri 桌面版的浏览器拾取使用。
  *
  * 为什么要内嵌成 Python 字符串：Tauri release 用 Nuitka 打包，Python 后端运行时读不到仓库里的 JS 文件；
  * 内嵌成字符串常量也会被 Nuitka 加固一起加密。
  *
- * 更新智能定位器后重新执行：node scripts/gen-picker-scripts.mjs
+ * 更新智能定位器后重新执行：npm run smart-locator:build && npm run gen:picker
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +19,7 @@ const outPath = path.join(repo, 'src-python', 'rpa_backend', 'picker_scripts.py'
 
 const SMART_LOCATOR_JS = fs.readFileSync(smartPath, 'utf-8');
 
-// 与 electron/browser-manager.ts 的 PICKER_SCRIPT 同语义：捕获级监听、蓝色高亮框、点选返回 window.__rpaSmartLocators(el)
+// 拾取器脚本：捕获级监听、蓝色高亮框、点选返回 window.__rpaSmartLocators(el)
 const PICKER_FUNCTION_JS = `
 function() {
   return new Promise(function(resolve) {
@@ -99,9 +99,9 @@ function() {
 }
 `;
 
-const py = `"""浏览器元素拾取脚本（自动生成，勿手改；改完 smart-locator 后执行 node scripts/gen-picker-scripts.mjs）。
+const py = `"""浏览器元素拾取脚本（自动生成，勿手改；改完 smart-locator 后执行 npm run smart-locator:build && npm run gen:picker）。
 
-- SMART_LOCATOR_JS: 与 Electron/浏览器插件共用的智能定位器（IIFE，挂载 window.__rpaSmartLocators）
+- SMART_LOCATOR_JS: 与浏览器插件共用的智能定位器（IIFE，挂载 window.__rpaSmartLocators）
 - PICKER_FUNCTION_JS: 悬停高亮 + 点击返回候选 + Esc 取消的拾取器
 - PICK_SCRIPT: 注入页面执行的完整脚本
 """

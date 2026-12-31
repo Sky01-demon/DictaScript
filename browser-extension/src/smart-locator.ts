@@ -1,8 +1,10 @@
 /**
- * 智能定位器生成器（单一源码，三处共用）：
- * 1. 内置拾取器（PICKER_SCRIPT 注入页面，经 toString 序列化）
- * 2. 浏览器插件（esbuild IIFE 构建为 browser-extension/smart-locator.js）
- * 3. 运行时兜底定位
+ * 智能定位器生成器（单一源码）：
+ * 1. 浏览器插件（esbuild IIFE 构建为 browser-extension/smart-locator.js）
+ * 2. Tauri Python 后端的网页拾取脚本（由 gen-picker-scripts.mjs 内嵌到 picker_scripts.py）
+ *
+ * 修改后执行：
+ *   npm run smart-locator:build && npm run gen:picker
  *
  * 算法参考 Selector Genie / 影刀：
  * - ID 稳定性分析（动态 ID 自动降级为 starts-with/contains 前缀策略）

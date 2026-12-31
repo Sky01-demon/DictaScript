@@ -1,7 +1,7 @@
 /**
  * 端到端验证：浏览器是否真的会按「一键安装插件」把插件装上。
  *
- * 验证的是与 electron/main.ts 完全相同的机制——**外部扩展注册表**（影刀同款）：
+ * 验证的是桌面版安装插件使用的机制——**外部扩展注册表**（影刀同款）：
  *   HKCU\Software\<Google\Chrome|Microsoft\Edge>\Extensions\<扩展ID>
  *     path    = 本地 CRX3 路径（由 build-assets/extension-key.pem 签名）
  *     version = CRX 里的版本号

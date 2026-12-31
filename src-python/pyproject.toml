@@ -5,7 +5,11 @@ description = "DictaScript 的 Python 后端（窗口/UIA/录制/AI），由 tau
 requires-python = ">=3.11"
 dependencies = [
   "tauri-runtime",
-  "uiautomation>=2.0.29",
+  "uiautomation>=2.0.29; sys_platform == 'win32'",
+  "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
+  "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
+  "pyobjc-framework-CoreText>=10.0; sys_platform == 'darwin'",
+  "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
   "pillow>=10",
   "playwright>=1.50",
   "pymysql>=1.1",
