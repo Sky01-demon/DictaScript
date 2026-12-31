@@ -22,7 +22,10 @@ export interface EngineOptions {
    * 用于「仅运行此节点」调试——快速验证一个组件的配置对不对。
    */
   onlyNodeId?: string;
-  /** 禁用（跳过）的节点 id 集合；引擎遇到会直接顺着第一条出边往下走 */
+  /**
+   * 本次运行额外禁用的节点 id 集合；节点保存的 `data.disabled` 会由引擎自动合并。
+   * 引擎遇到禁用节点会直接顺着对应出口往下走。
+   */
   disabledNodeIds?: Set<string>;
 }
 
@@ -170,6 +173,18 @@ export class WorkflowEngine {
   async run(options: EngineOptions = {}) {
     if (!this.plan) {
       throw new Error('No workflow loaded. Call load() first.');
+    }
+
+    // 节点自身保存的禁用标记必须对所有入口一致生效：编辑器手动运行、定时任务、
+    // 导出机器人和子流程都通过 run() 进入，在这里与调用方临时传入的禁用集合取并集。
+    const savedDisabledNodeIds = this.nodes
+      .filter((node) => (node.data as any)?.disabled === true)
+      .map((node) => node.id);
+    if (savedDisabledNodeIds.length > 0) {
+      options = {
+        ...options,
+        disabledNodeIds: new Set([...(options.disabledNodeIds || []), ...savedDisabledNodeIds]),
+      };
     }
 
     this.options = options;
