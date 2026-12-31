@@ -403,6 +403,40 @@ async function main() {
     check('保存的禁用循环节点：走 done 出口，不进入循环体', lr.order.join() === 'start,after', lr.order.join());
   }
 
+  // 删除最后一个主体步骤后，剩余出口仍只负责自己的阶段。
+  for (const type of ['flow.try', 'flow.retry']) {
+    const block = node('block', type, { times: 1, interval: 0 });
+    const cases: [string[], string[]][] = [
+      [['done'], ['done']],
+      [['catch'], []],
+      [['catch', 'done'], ['done']],
+      [['done', 'catch'], ['done']],
+      [['done', 'default'], ['default', 'done']],
+      [['default', 'try', 'done'], ['try', 'done']],
+    ];
+    if (type === 'flow.try') {
+      cases.push([['finally', 'done'], ['finally', 'done']],
+        [['catch', 'finally', 'done'], ['finally', 'done']]);
+    }
+    for (const [ports, expected] of cases) {
+      const nodes = [node('start', 'start'), block,
+        ...ports.map(port => node(port, 'system.log', { message: port }))];
+      const edges = [edge('start', 'block'), ...ports.map(port => edge('block', port, port))];
+      const r = await runOrder(nodes, edges);
+      check(`${type} 出口 ${ports.join('/')} 按角色执行`,
+        !r.error && r.order.join() === ['start', 'block', ...expected].join(),
+        r.error?.message || r.order.join());
+    }
+    const failure = await runOrder([
+      node('start', 'start'), block, node('boom', 'flow.throw', { message: 'synthetic' }),
+      node('handler', 'system.log', { message: 'handled' }),
+    ], [edge('start', 'block'), edge('block', 'handler', 'catch'), edge('block', 'boom', 'try')]);
+    const attempts = type === 'flow.retry' ? 'boom,boom' : 'boom';
+    check(`${type} 有主体时仍按原规则处理异常`,
+      !failure.error && failure.order.join() === `start,block,${attempts},handler`,
+      failure.error?.message || failure.order.join());
+  }
+
   // ───────────────────── 禁用容器出口语义 ─────────────────────
   console.log('\n[8a] 禁用容器出口语义（六类容器）');
   {

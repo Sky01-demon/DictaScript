@@ -52,6 +52,12 @@ function isLoopSignal(message: unknown): boolean {
 /** 带分支的容器组件：禁用时整块跳过，直接走「结束后继续」出口 */
 const CONTAINER_TYPES = new Set(['flow.condition', 'flow.for', 'flow.forEach', 'flow.while', 'flow.try', 'flow.retry']);
 
+// 旧流程可能用默认连线表示主体。空主体不能借用异常、收尾或继续出口。
+function tryBodyTarget(edges: Edge[]): string | undefined {
+  return edges.find(e => e.sourceHandle === 'try')?.target
+    ?? edges.find(e => !e.sourceHandle || e.sourceHandle === 'default')?.target;
+}
+
 interface ExecutionPlan {
   topoOrder: string[];
   adjacency: Map<string, string[]>; // nodeId -> [targetNodeIds]
@@ -487,8 +493,7 @@ export class WorkflowEngine {
       } else if (exeNode.activityType === 'flow.retry') {
         // 重试：把「要执行的流程」整段跑，失败按间隔再来；没有「仍失败」分支就真失败
         const nextEdges = plan.edgesBySource.get(nodeId) || [];
-        const tryTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'try')?.target
-          || nextEdges.find(e => (e.sourceHandle || 'default') !== 'catch')?.target;
+        const tryTarget = tryBodyTarget(nextEdges);
         const doneTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'done')?.target;
         const catchTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'catch')?.target;
 
@@ -546,8 +551,7 @@ export class WorkflowEngine {
         // Try-catch: follow main path, catch on error
         const nextEdges = plan.edgesBySource.get(nodeId) || [];
         const endsBefore = this.endHits;
-        const mainTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'try')?.target
-          || nextEdges[0]?.target;
+        const mainTarget = tryBodyTarget(nextEdges);
         const catchTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'catch')?.target;
         const finallyTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'finally')?.target;
 
