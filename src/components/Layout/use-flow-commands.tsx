@@ -65,15 +65,20 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
 
   const copy = useCallback((): number => {
     const st = useWorkflowStore.getState();
-    if (!st.selectedNodeId) {
-      // 清单里只能点选一步；画布上还能框选多个
-      if (isList) { message.info('先选中一个步骤'); return 0; }
-      const n = st.copyNodes();
-      if (n > 0) message.success(`已复制 ${n} 个节点`);
+    if (isList) {
+      if (!st.selectedNodeId) { message.info('先选中一个步骤'); return 0; }
+      const n = st.copyStep(st.selectedNodeId);
+      if (n > 0) message.success(n > 1 ? `已复制这个块和里面的 ${n - 1} 个步骤` : `已复制「${labelOfNode(st.selectedNodeId)}」`);
       return n;
     }
-    const n = isList ? st.copyStep(st.selectedNodeId) : st.copyNodes([st.selectedNodeId]);
-    if (n > 0) message.success(n > 1 ? `已复制这个块和里面的 ${n - 1} 个步骤` : `已复制「${labelOfNode(st.selectedNodeId)}」`);
+    // 画布上优先复制所有框选/多选标记的节点；只有一个主选中节点时兼容旧逻辑。
+    const selectedIds = st.nodes
+      .filter(n => n.selected && (n.data as any)?.activityType !== 'start')
+      .map(n => n.id);
+    const ids = selectedIds.length > 0 ? selectedIds : (st.selectedNodeId ? [st.selectedNodeId] : []);
+    if (ids.length === 0) { message.info('先选中节点'); return 0; }
+    const n = st.copyNodes(ids);
+    if (n > 0) message.success(`已复制 ${n} 个节点`);
     return n;
   }, [isList]);
 
@@ -102,20 +107,17 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
 
   const remove = useCallback(() => {
     const st = useWorkflowStore.getState();
-    if (st.selectedNodeId) {
-      if (st.selectedNodeId === 'start') return;
-      if (isList) removeStepWithConfirm(st.selectedNodeId);
-      else st.removeNode(st.selectedNodeId);
+    if (isList) {
+      if (st.selectedNodeId && st.selectedNodeId !== 'start') removeStepWithConfirm(st.selectedNodeId);
       return;
     }
-    // 没选中节点时，删掉画布上框选的节点
-    if (isList) return;
+    // 画布上优先批量删除框选/多选的节点；框选之外的旧主选中节点不能抢先生效。
     const marked = st.nodes.filter(n => n.selected && (n.data as any)?.activityType !== 'start');
-    if (marked.length === 0) return;
-    st.pushHistory();
-    const ids = new Set(marked.map(n => n.id));
-    st.setNodes(st.nodes.filter(n => !ids.has(n.id)));
-    st.setEdges(st.edges.filter(e => !ids.has(e.source) && !ids.has(e.target)));
+    const targets = marked.length > 0 ? marked
+      : st.nodes.filter(n => n.id === st.selectedNodeId && n.id !== 'start');
+    if (targets.length === 0) return;
+    const removed = st.removeNodes(targets.map(n => n.id));
+    if (removed > 1) message.success(`已删除 ${removed} 个节点（可撤销）`);
   }, [isList]);
 
   const rename = useCallback((nodeId?: string) => {
@@ -133,6 +135,7 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
     if (isList) return;
     const st = useWorkflowStore.getState();
     st.setNodes(st.nodes.map(n => ({ ...n, selected: true })));
+    useWorkflowStore.setState({ selectedNodeId: null });
   }, [isList]);
 
   const selectBy = useCallback((offset: 1 | -1) => {

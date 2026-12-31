@@ -211,6 +211,7 @@ body,
 /* 分段切换（画布 / 清单） */
 .rpa-seg {
   display: inline-flex;
+  flex: none;
   gap: 2px;
   padding: 2px;
   border-radius: var(--radius);
@@ -221,6 +222,7 @@ body,
 .rpa-seg__btn {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
   height: 28px;
   padding: 0 12px;
@@ -231,6 +233,7 @@ body,
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -403,6 +406,17 @@ body,
   user-select: none;
 }
 
+/* 主工具区独立滚动/裁切，窗口按钮固定在最右侧，永远不会被挤到视口外。 */
+.app-toolbar__main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -486,12 +500,14 @@ body,
 .tb-group {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 2px;
   height: 34px;
   padding: 0 4px;
   border-radius: var(--radius);
   background: var(--bg-sunken);
   border: 1px solid var(--border);
+  white-space: nowrap;
 }
 
 .tb-group .ant-btn {
@@ -544,9 +560,23 @@ body,
   color: #fff;
 }
 
-/* 先收起品牌名；到 1280px 再折叠可选文字，保留麦克风、中文无障碍名和提示。 */
+/* 长流程名 + 所有右侧按钮同时出现时，先折叠工具按钮文字，保留图标、中文无障碍名和提示。 */
+@media (max-width: 1480px) {
+  .tb-label-optional {
+    display: none;
+  }
+}
+
 @media (max-width: 1400px) {
   .brand__name {
+    display: none;
+  }
+
+  .editor-action-label {
+    display: none;
+  }
+
+  .app-statusbar__hint {
     display: none;
   }
 }
@@ -555,6 +585,10 @@ body,
   .app-toolbar {
     gap: 6px;
     padding-left: 8px;
+  }
+
+  .app-toolbar__main {
+    gap: 6px;
   }
 
   .tb-flow {
@@ -751,12 +785,22 @@ body,
   border-bottom: 1px solid var(--border);
   flex: none;
   user-select: none;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.editor-head::-webkit-scrollbar {
+  display: none;
 }
 
 .editor-head__stat {
+  flex: none;
   font-size: 12px;
   color: var(--text-4);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* 页签（底部输出面板等） */
@@ -764,6 +808,7 @@ body,
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
   height: 33px;
   padding: 0 12px;
@@ -772,6 +817,7 @@ body,
   color: var(--text-3);
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
   border: none;
   background: transparent;
   transition: color 0.14s ease;
@@ -1545,8 +1591,15 @@ body,
   align-items: center;
   flex-shrink: 0;
   height: 33px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
+}
+
+.app-bottom__head::-webkit-scrollbar {
+  display: none;
 }
 
 .app-bottom__body {
@@ -1710,6 +1763,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   height: 25px;
   padding: 0 12px;
   flex: none;
@@ -1718,12 +1772,16 @@ body,
   font-size: 11.5px;
   color: var(--text-3);
   user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .app-statusbar__item {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 5px;
+  white-space: nowrap;
 }
 
 /* ============================================================================

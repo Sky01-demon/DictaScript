@@ -55,7 +55,13 @@ const FlowCanvasInner: React.FC = () => {
   const onNodesChange = useCallback((changes: any[]) => {
     // 只在「真的删掉了东西」时记撤销，纯拖动/选中不该占撤销栈
     if (changes.some(c => c.type === 'remove')) pushHistory();
-    setNodes(applyNodeChanges(changes, useWorkflowStore.getState().nodes));
+    const nextNodes = applyNodeChanges(changes, useWorkflowStore.getState().nodes) as Node[];
+    setNodes(nextNodes);
+    // 框选/多选不会走 onNodeClick，需要从 React Flow 的选择变更同步主选中节点。
+    if (changes.some(c => c.type === 'select' || c.type === 'remove')) {
+      const selected = nextNodes.filter(n => n.selected);
+      useWorkflowStore.setState({ selectedNodeId: selected.length === 1 ? selected[0].id : null });
+    }
   }, [setNodes, pushHistory]);
 
   const onEdgesChange = useCallback((changes: any[]) => {
@@ -145,7 +151,9 @@ const FlowCanvasInner: React.FC = () => {
     message.success(`已把「${activity.label}」添加到流程末尾`);
   }, [quickAdd, clearQuickAdd, screenToFlowPosition, placeNode]);
 
-  const onNodeClick = useCallback((_: any, node: any) => {
+  const onNodeClick = useCallback((event: React.MouseEvent, node: any) => {
+    // Ctrl/⌘/Shift 点击交给 React Flow 做多选切换，不能被单节点选择覆盖。
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
     selectNode(node.id);
   }, [selectNode]);
 
@@ -194,6 +202,9 @@ const FlowCanvasInner: React.FC = () => {
         minZoom={0.2}
         maxZoom={1.6}
         deleteKeyCode={null}
+        selectionOnDrag
+        panOnDrag={[1, 2]}
+        panActivationKeyCode="Space"
         multiSelectionKeyCode={['Control', 'Meta']}
         selectionKeyCode={['Shift']}
         proOptions={{ hideAttribution: true }}
@@ -222,7 +233,7 @@ const FlowCanvasInner: React.FC = () => {
 
       {selectedCount > 1 && (
         <div className="canvas-notice" style={{ top: 'auto', bottom: 12, left: '50%', transform: 'translateX(-50%)' }}>
-          已选中 {selectedCount} 个节点 · Ctrl+C 复制 · Delete 删除
+          已选中 {selectedCount} 个节点 · Delete 批量删除 · Ctrl+C 复制
         </div>
       )}
 
