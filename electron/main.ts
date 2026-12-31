@@ -20,6 +20,7 @@ import {
 } from './pick-server';
 import { readDefaultProfileState, describeDisableReasons, clearExternalUninstallBlock, isUninstallBlocked, isOffStoreBlocked } from './extension-state';
 import { buildNameMatcher } from './fs-list-filter';
+import { copyFsPath, moveFsPath } from './fs-safe-ops';
 import { RobotSession, buildPortableRobot, resolveRobotFile, safeRobotName, type PortableRobotResult } from './robot-runner';
 import { registerMailIPC } from './mail-manager';
 import { registerOfficeIPC } from './office-manager';
@@ -1496,41 +1497,11 @@ ipcMain.handle('fs:exists', async (_, target: string) => {
   }
 });
 
-ipcMain.handle('fs:copy', async (_, source: string, target: string, overwrite = true) => {
-  try {
-    if (!fs.existsSync(source)) return { success: false, error: `源不存在: ${source}` };
-    if (fs.existsSync(target) && !overwrite) return { success: false, error: `目标已存在: ${target}` };
-    await fs.promises.mkdir(path.dirname(target), { recursive: true });
-    if (fs.statSync(source).isDirectory()) await fs.promises.cp(source, target, { recursive: true, force: !!overwrite });
-    else await fs.promises.copyFile(source, target);
-    return { success: true, path: target };
-  } catch (err: any) {
-    return { success: false, error: err.message };
-  }
-});
+ipcMain.handle('fs:copy', async (_, source: string, target: string, overwrite = true) =>
+  copyFsPath(source, target, overwrite));
 
-ipcMain.handle('fs:move', async (_, source: string, target: string, overwrite = true) => {
-  try {
-    if (!fs.existsSync(source)) return { success: false, error: `源不存在: ${source}` };
-    if (fs.existsSync(target)) {
-      if (!overwrite) return { success: false, error: `目标已存在: ${target}` };
-      // 同盘下 Node 的 rename 不能直接覆盖目录，先删掉旧目标（影刀同款语义：覆盖）
-      await fs.promises.rm(target, { recursive: true, force: true });
-    }
-    await fs.promises.mkdir(path.dirname(target), { recursive: true });
-    try {
-      await fs.promises.rename(source, target);
-    } catch {
-      // 跨盘 rename 会失败：退化成复制 + 删除
-      if (fs.statSync(source).isDirectory()) await fs.promises.cp(source, target, { recursive: true, force: true });
-      else await fs.promises.copyFile(source, target);
-      await fs.promises.rm(source, { recursive: true, force: true });
-    }
-    return { success: true, path: target };
-  } catch (err: any) {
-    return { success: false, error: err.message };
-  }
-});
+ipcMain.handle('fs:move', async (_, source: string, target: string, overwrite = true) =>
+  moveFsPath(source, target, overwrite));
 
 ipcMain.handle('fs:delete', async (_, target: string, useTrash = false) => {
   try {
