@@ -19,7 +19,7 @@ DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，�
 ### 下载安装
 
 - 安装包在 [Releases](https://github.com/Sky01-demon/DictaScript/releases) 发布；当前最新版本为 `v0.9.0`，下载 `DictaScript-Setup-0.9.0.exe`。
-- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台、语音助手、语音模型及许可材料；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供供旧版/独立使用。
+- 系统要求：Windows 10/11 x64。安装包包含 DictaScript 主平台、语音助手、语音模型及许可材料；Tauri 版的外部浏览器拾取无需安装浏览器扩展，`browser-extension/` 仍随源码提供。
 - 当前安装包未做正式 Authenticode 代码签名，Windows 可能显示未知发布者提示；校验值见对应 Release。
 
 ### 跑通第一条流程
@@ -38,7 +38,7 @@ DictaScript 是一个本地优先的 Windows 自动化流程（RPA）平台，�
 - 丰富的内置组件：文件、进程、Python、通知、截图、邮件、数据库、Office/PDF、定时任务等。
 - AI 助手：使用 OpenAI 兼容接口生成/修复流程与执行 AI 组件；配置只保存在本机。
 - 可导出独立的可运行机器人目录（`.rpa.json` 流程文件 / 双击即运行的 EXE）。
-- 当前主桌面壳为 **Tauri 2**（`src-tauri/` + `src-python/`），`electron/` 为旧版主进程代码。
+- 当前桌面版基于 **Tauri 2**（`src-tauri/` + `src-python/`）。
 
 ## DictaScript 语音助手
 
@@ -109,13 +109,6 @@ node scripts/tauri-installer.mjs --skip-build
 
 构建脚本头部说明了所需的工具链路径与环境变量覆盖方式（`RPA_TOOLCHAIN`、`RPA_TARGET_DIR`、`RPA_ASSETS_DIR` 等）。Python 后端依赖见 `src-python/pyproject.toml`。
 
-Electron 旧版入口：
-
-```powershell
-npm run electron:dev
-npm run electron:build
-```
-
 ### 仓库结构
 
 | 路径 | 说明 |
@@ -124,7 +117,6 @@ npm run electron:build
 | `src-tauri/` | DictaScript 的 Tauri 2 桌面壳（Rust） |
 | `src-python/` | 平台 Python 后端：窗口/UIA、浏览器自动化、键鼠、文件、邮件、数据库、Office、调度等 |
 | `src-tauri-ui/` | 桌面元素 / 窗口 / 录制 / AI 的 Tauri 工作台界面（`npm run tauri:workbench`） |
-| `electron/` | 早期 Electron 桌面版的主进程代码（仍可单独构建） |
 | `desktop-agent/` | **DictaScript 语音助手**（独立浮窗、语音识别、指令路由、安全门、脚本录制、长任务） |
 | `browser-extension/` | 浏览器元素拾取器（页面元素定位） |
 | `vendor/tauri-plugin-py-runtime/` | 随仓库提供的 Tauri Python 运行时插件（构建依赖） |
