@@ -34,6 +34,67 @@ except ModuleNotFoundError:
 
 from . import windows as win
 
+
+# macOS：pynput 在键盘监听线程启动时会调用 TIS/TSM 读取当前键盘输入源
+# （keycode_context -> TISCopyCurrentKeyboardInputSource / TISGetInputSourceProperty）。
+# 进程一旦初始化过 AppKit（Tk 窗口、Tauri/Cocoa 主循环等），这些 API 只能在主线程调用，
+# 在监听线程上调用会触发 HIToolbox 的 dispatch_assert_queue 检查并以 SIGTRAP 终止整个进程
+# （表现为「Python 意外退出」）。
+#
+# 处理方式：键盘布局只在主线程读取并缓存；导入本模块时（通常在主线程）先预读一次。
+# 非主线程调用 keycode_context 时只返回缓存，绝不调用 TIS，也不等待主线程
+# （等待会让监听线程迟迟装不上事件监听，导致录制期间丢按键）。
+# 监听线程保存的 context 在 pynput 中并未参与按键解析（按键字符来自
+# CGEventKeyboardGetUnicodeString），所以缓存缺失时返回空布局也不影响录制。
+_MAC_KEYCODE_CACHE: dict[str, Any] = {"context": None}
+
+
+def _install_macos_keycode_context_guard() -> None:
+    if sys.platform != "darwin":
+        return
+    try:
+        from pynput._util import darwin as pynput_darwin
+        from pynput.keyboard import _darwin as pynput_keyboard_darwin
+    except Exception:  # noqa: BLE001
+        return
+    original = getattr(pynput_darwin, "keycode_context", None)
+    if original is None or getattr(original, "_dictascript_main_thread_guard", False):
+        return
+
+    import contextlib
+
+    def _read_on_main_thread():
+        with original() as context:
+            keyboard_type, layout_data = context
+            snapshot = (keyboard_type, bytes(layout_data) if layout_data is not None else None)
+        _MAC_KEYCODE_CACHE["context"] = snapshot
+        return snapshot
+
+    @contextlib.contextmanager
+    def keycode_context():
+        if threading.current_thread() is threading.main_thread():
+            try:
+                snapshot = _read_on_main_thread()
+            except Exception:  # noqa: BLE001
+                snapshot = _MAC_KEYCODE_CACHE["context"] or (0, None)
+        else:
+            snapshot = _MAC_KEYCODE_CACHE["context"] or (0, None)
+        yield snapshot
+
+    keycode_context._dictascript_main_thread_guard = True  # type: ignore[attr-defined]
+    pynput_darwin.keycode_context = keycode_context
+    if getattr(pynput_keyboard_darwin, "keycode_context", None) is original:
+        pynput_keyboard_darwin.keycode_context = keycode_context
+
+    if threading.current_thread() is threading.main_thread():
+        try:
+            _read_on_main_thread()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_install_macos_keycode_context_guard()
+
 _MAX_EVENTS = 5000
 _TYPING_GAP_MS = 800
 
