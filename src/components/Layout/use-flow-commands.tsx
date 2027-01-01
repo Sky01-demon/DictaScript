@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Input, Modal, message } from 'antd';
 import { useWorkflowStore } from '../../store/workflow-store';
 import { useUIStore } from '../../store/ui-store';
-import { buildFlowTree, orderedStepIds, subtreeIdsOf } from '../../utils/flow-tree';
+import { buildFlowTree, isProtectedStartNode, orderedStepIds, subtreeIdsOf } from '../../utils/flow-tree';
 
 export interface FlowCommands {
   /** 复制选中的；返回复制了几个节点 */
@@ -37,8 +37,9 @@ const labelOfNode = (nodeId: string) => {
 
 /** 清单当前选中的步骤 id：多选标记优先，同时兼容仅设置了主选中的旧状态。 */
 function selectedListStepIds(st: ReturnType<typeof useWorkflowStore.getState>): string[] {
-  const ids = new Set(st.nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
-  if (st.selectedNodeId && st.selectedNodeId !== 'start') ids.add(st.selectedNodeId);
+  const ids = new Set(st.nodes.filter(n => n.selected && !isProtectedStartNode(n)).map(n => n.id));
+  const primary = st.selectedNodeId ? st.nodes.find(n => n.id === st.selectedNodeId) : undefined;
+  if (primary && !isProtectedStartNode(primary)) ids.add(primary.id);
   return [...ids];
 }
 
@@ -47,7 +48,11 @@ export function removeStepsWithConfirm(nodeIds: string[]) {
   const store = useWorkflowStore.getState();
   const tree = buildFlowTree(store.nodes, store.edges);
   const existing = new Set(orderedStepIds(tree));
-  const wanted = new Set((nodeIds || []).filter(id => id && id !== 'start' && existing.has(id)));
+  const nodeById = new Map(store.nodes.map(n => [n.id, n]));
+  const wanted = new Set((nodeIds || []).filter(id => {
+    const node = nodeById.get(id);
+    return !!node && existing.has(id) && !isProtectedStartNode(node);
+  }));
   if (wanted.size === 0) return;
   // 同时选中容器和它里面的步骤时，只按最外层容器删一次，避免重复计数/重复确认。
   const roots = [...wanted].filter(id =>
@@ -100,7 +105,7 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
     }
     // 画布上优先复制所有框选/多选标记的节点；只有一个主选中节点时兼容旧逻辑。
     const selectedIds = st.nodes
-      .filter(n => n.selected && (n.data as any)?.activityType !== 'start')
+      .filter(n => n.selected && !isProtectedStartNode(n))
       .map(n => n.id);
     const ids = selectedIds.length > 0 ? selectedIds : (st.selectedNodeId ? [st.selectedNodeId] : []);
     if (ids.length === 0) { message.info('先选中节点'); return 0; }
@@ -140,9 +145,10 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
       return;
     }
     // 画布上优先批量删除框选/多选的节点；框选之外的旧主选中节点不能抢先生效。
-    const marked = st.nodes.filter(n => n.selected && (n.data as any)?.activityType !== 'start');
+    const marked = st.nodes.filter(n => n.selected && !isProtectedStartNode(n));
+    const primary = st.nodes.find(n => n.id === st.selectedNodeId);
     const targets = marked.length > 0 ? marked
-      : st.nodes.filter(n => n.id === st.selectedNodeId && n.id !== 'start');
+      : (primary && !isProtectedStartNode(primary) ? [primary] : []);
     if (targets.length === 0) return;
     const removed = st.removeNodes(targets.map(n => n.id));
     if (removed > 1) message.success(`已删除 ${removed} 个节点（可撤销）`);
@@ -156,7 +162,8 @@ export function useFlowCommands(): { commands: FlowCommands; renameDialog: React
 
   const toggleDisabled = useCallback(() => {
     const st = useWorkflowStore.getState();
-    if (st.selectedNodeId && st.selectedNodeId !== 'start') st.toggleNodeDisabled(st.selectedNodeId);
+    const primary = st.nodes.find(n => n.id === st.selectedNodeId);
+    if (primary && !isProtectedStartNode(primary)) st.toggleNodeDisabled(primary.id);
   }, []);
 
   const selectAll = useCallback(() => {

@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons';
 import { useUIStore } from '../../store/ui-store';
 import { useWorkflowStore } from '../../store/workflow-store';
-import { buildFlowTree, eachBlock, isContainerNode } from '../../utils/flow-tree';
+import { buildFlowTree, eachBlock, isContainerNode, isProtectedStartNode } from '../../utils/flow-tree';
 import type { FlowCommands } from './use-flow-commands';
 
 const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
@@ -27,8 +27,8 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
   const selectedNodeId = useWorkflowStore(s => s.selectedNodeId);
   const selected = nodes.find(n => n.id === selectedNodeId);
   const selectedDisabled = (selected?.data as any)?.disabled === true;
-  const selectedIds = new Set(nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
-  if (selected && selected.id !== 'start') selectedIds.add(selected.id);
+  const selectedIds = new Set(nodes.filter(n => n.selected && !isProtectedStartNode(n)).map(n => n.id));
+  if (selected && !isProtectedStartNode(selected)) selectedIds.add(selected.id);
   const selectedCount = selectedIds.size;
   const canRemove = selectedCount > 0;
   // 清单里的复制 / 副本仍按单个步骤处理；多选时只开放批量删除，避免误以为会整批复制。
@@ -62,7 +62,7 @@ const EditorHead: React.FC<{ commands: FlowCommands }> = ({ commands }) => {
     {
       key: 'disable', icon: <PauseCircleOutlined />,
       label: selectedDisabled ? '启用' : '禁用（运行时跳过）',
-      disabled: !selected || selectedNodeId === 'start',
+      disabled: !selected || isProtectedStartNode(selected),
     },
     {
       key: 'remove', icon: <DeleteOutlined />,

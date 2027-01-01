@@ -74,6 +74,32 @@ try {
     }
   };
 
+  const menuItemDisabled = async (item) => (
+    (await item.getAttribute('aria-disabled')) === 'true'
+    || String(await item.getAttribute('class') || '').includes('disabled')
+  );
+  const visibleMenu = (page) => page.locator('.ant-dropdown:not(.ant-dropdown-hidden)');
+  async function openNodeMenu(page, id) {
+    await page.locator(`.react-flow__node[data-id="${id}"] .node-card`).click({ button: 'right' });
+    const menu = visibleMenu(page);
+    await menu.waitFor({ state: 'visible' });
+    return menu;
+  }
+  async function openEditorMenu(page) {
+    await page.locator('.editor-head .text-btn:has(.anticon-more)').click();
+    const menu = visibleMenu(page);
+    await menu.waitFor({ state: 'visible' });
+    return menu;
+  }
+  const closeMenu = async (page) => {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+  };
+  // Antd 右键菜单在无头环境里移动鼠标到菜单项可能先触发关闭动画，直接触发已确认可见菜单项的 click 事件。
+  const activateMenuItem = async (item) => {
+    await item.evaluate((el) => el.click());
+  };
+
   await test('长流程名下 1100–1500px：窗口按钮始终在视口内且主工具区不被裁切', async () => {
     const { page, errors } = await openApp();
     try {
@@ -487,6 +513,357 @@ try {
         };
       });
       assert.deepEqual(undone, { ids: ['start', 'cond', 't', 'f', 'b'], edges: 4, flags: ['b', 'cond'] });
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  await test('自定义开始节点（startEnd/base）与标准开始：Delete、菜单、禁用和 store 均保护且不写历史', async () => {
+    const { page, errors } = await openApp();
+    try {
+      await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const ui = await import('/src/store/ui-store.ts');
+        const startNode = (id, type, label, x, y) => ({
+          id, type, position: { x, y },
+          data: { label, activityType: 'start', config: {} },
+        });
+        const n = (id, x, y) => ({
+          id, type: 'base', position: { x, y },
+          data: { label: id, activityType: 'system.log', config: { message: id } },
+        });
+        const st = wf.useWorkflowStore.getState();
+        st.setNodes([
+          startNode('start', 'startEnd', '开始', 300, 0),
+          startNode('entry-se', 'startEnd', '导入的开始（胶囊）', 300, 110),
+          startNode('entry-base', 'base', '导入的开始（卡片）', 580, 110),
+          n('a', 180, 260),
+          n('b', 450, 260),
+        ]);
+        st.setEdges([{ id: 'e1', source: 'start', target: 'a' }, { id: 'e2', source: 'a', target: 'b' }]);
+        wf.useWorkflowStore.setState({ selectedNodeId: null, history: [], historyIndex: -1, redoStack: [] });
+        ui.useUIStore.getState().setEditMode('canvas');
+        ui.useUIStore.getState().requestCanvas('fit');
+      });
+      await page.waitForTimeout(650);
+
+      const read = () => page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return {
+          ids: s.nodes.map((n) => n.id),
+          selectedNodeId: s.selectedNodeId,
+          historyLen: s.history.length,
+          historyIndex: s.historyIndex,
+          entryBaseDisabled: !!s.nodes.find((n) => n.id === 'entry-base')?.data?.disabled,
+          entrySeDisabled: !!s.nodes.find((n) => n.id === 'entry-se')?.data?.disabled,
+        };
+      });
+
+      // 点击查看开始节点不应受影响，并且 Delete / Backspace 不能删掉任何开始节点。
+      await page.locator('.react-flow__node[data-id="entry-se"]').click();
+      await page.waitForTimeout(120);
+      let s = await read();
+      assert.equal(s.selectedNodeId, 'entry-se', '点击自定义胶囊开始节点应能正常选中查看');
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(150);
+      s = await read();
+      assert.ok(s.ids.includes('entry-se'), `Delete 不得删除自定义开始节点：${JSON.stringify(s.ids)}`);
+      assert.equal(s.historyLen, 0, '保护 Delete 不得写历史');
+
+      await page.locator('.react-flow__node[data-id="entry-base"] .node-card').click();
+      await page.waitForTimeout(120);
+      s = await read();
+      assert.equal(s.selectedNodeId, 'entry-base', '点击自定义卡片开始节点应能正常选中查看');
+      await page.keyboard.press('Backspace');
+      await page.waitForTimeout(150);
+      s = await read();
+      assert.ok(s.ids.includes('entry-base'), `Backspace 不得删除自定义 base 开始节点：${JSON.stringify(s.ids)}`);
+      assert.equal(s.historyLen, 0, '保护 Backspace 不得写历史');
+
+      await page.locator('.react-flow__node[data-id="start"]').click();
+      await page.waitForTimeout(120);
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(150);
+      s = await read();
+      assert.ok(s.ids.includes('start'), '标准开始节点仍不得删除');
+      assert.equal(s.historyLen, 0, '标准开始节点 Delete 不得写历史');
+
+      // BaseNode 右键菜单：开始节点的复制 / 副本 / 禁用 / 删除必须禁用，查看属性仍可用。
+      const nodeMenu = await openNodeMenu(page, 'entry-base');
+      for (const label of ['复制节点', '创建副本', '禁用节点（运行跳过）', '删除节点']) {
+        const item = nodeMenu.locator('.ant-dropdown-menu-item').filter({ hasText: label });
+        await item.waitFor();
+        assert.equal(await menuItemDisabled(item), true, `自定义开始节点右键菜单「${label}」应禁用`);
+      }
+      const propsItem = nodeMenu.locator('.ant-dropdown-menu-item').filter({ hasText: '查看属性' });
+      assert.equal(await menuItemDisabled(propsItem), false, '开始节点右键「查看属性」应仍可用');
+      await activateMenuItem(propsItem);
+      await page.waitForTimeout(200);
+      s = await read();
+      assert.equal(s.selectedNodeId, 'entry-base', '右键查看属性仍应能选中开始节点');
+      assert.equal(s.historyLen, 0);
+
+      // EditorHead 编辑菜单对选中的自定义开始节点：禁用 / 删除禁用。
+      const editorMenu = await openEditorMenu(page);
+      const headDisable = editorMenu.locator('.ant-dropdown-menu-item').filter({ hasText: '禁用（运行时跳过）' });
+      const headRemove = editorMenu.locator('.ant-dropdown-menu-item').filter({ hasText: '删除' });
+      await headDisable.waitFor();
+      assert.equal(await menuItemDisabled(headDisable), true, '编辑菜单的禁用对自定义开始节点应禁用');
+      assert.equal(await menuItemDisabled(headRemove), true, '编辑菜单的删除对自定义开始节点应禁用');
+      await closeMenu(page);
+
+      // 混选（多个开始节点 + 普通节点）按 Delete：只删普通节点，一次历史可撤销。
+      await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const st = wf.useWorkflowStore.getState();
+        wf.useWorkflowStore.setState({
+          selectedNodeId: null,
+          nodes: st.nodes.map((n) => ({
+            ...n,
+            selected: ['entry-base', 'entry-se', 'a', 'b'].includes(n.id),
+          })),
+        });
+      });
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(250);
+      s = await read();
+      assert.deepEqual(s.ids, ['start', 'entry-se', 'entry-base'], `混选删除只能删普通节点：${JSON.stringify(s.ids)}`);
+      assert.equal(s.historyLen, 1, '混选删除只应记一次历史');
+
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(250);
+      s = await read();
+      assert.deepEqual(s.ids, ['start', 'entry-se', 'entry-base', 'a', 'b'], '撤销应恢复被删普通节点');
+      assert.equal(s.historyLen, 1);
+
+      // store 直接调用：受保护 / 不存在的节点都不删除、不禁用、不写历史。
+      const storeResult = await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const st = wf.useWorkflowStore.getState();
+        const before = { historyLen: st.history.length, historyIndex: st.historyIndex };
+        st.removeNode('entry-base');
+        st.removeNode('entry-se');
+        st.removeNode('start');
+        st.removeNode('missing-node');
+        const removedMixed = st.removeNodes(['entry-base', 'missing-node']);
+        const removedNone = st.removeNodes(['missing-node']);
+        const removedSteps = st.removeSteps(['entry-base', 'missing-node']);
+        const removedStep = st.removeStep('entry-base');
+        st.setNodeDisabled('entry-base', true);
+        st.toggleNodeDisabled('entry-se');
+        st.setNodeDisabled('missing-node', true);
+        st.toggleNodeDisabled('missing-node');
+        const after = wf.useWorkflowStore.getState();
+        return {
+          before,
+          removedMixed,
+          removedNone,
+          removedSteps,
+          removedStep,
+          ids: after.nodes.map((n) => n.id),
+          historyLen: after.history.length,
+          historyIndex: after.historyIndex,
+          entryBaseDisabled: !!after.nodes.find((n) => n.id === 'entry-base')?.data?.disabled,
+          entrySeDisabled: !!after.nodes.find((n) => n.id === 'entry-se')?.data?.disabled,
+        };
+      });
+      assert.equal(storeResult.removedMixed, 0, '只有受保护/不存在节点时 removeNodes 应返回 0');
+      assert.equal(storeResult.removedNone, 0);
+      assert.equal(storeResult.removedSteps, 0);
+      assert.equal(storeResult.removedStep, 0);
+      assert.deepEqual(storeResult.ids, ['start', 'entry-se', 'entry-base', 'a', 'b']);
+      assert.equal(storeResult.entryBaseDisabled, false, '开始节点不得被禁用');
+      assert.equal(storeResult.entrySeDisabled, false, '开始节点不得被切换禁用');
+      assert.equal(storeResult.historyLen, storeResult.before.historyLen, '受保护/不存在操作不得写历史');
+      assert.equal(storeResult.historyIndex, storeResult.before.historyIndex);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  await test('旧 id=start 兜底保护：activityType 非 start 也不可删除/禁用，列表删除仅删普通节点', async () => {
+    const { page, errors } = await openApp();
+    try {
+      await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const ui = await import('/src/store/ui-store.ts');
+        const n = (id, x, y) => ({
+          id, type: 'base', position: { x, y },
+          data: { label: id, activityType: 'system.log', config: { message: id } },
+        });
+        const st = wf.useWorkflowStore.getState();
+        st.setNodes([n('start', 300, 0), n('a', 300, 160), n('b', 300, 320)]);
+        st.setEdges([{ id: 'e1', source: 'start', target: 'a' }, { id: 'e2', source: 'a', target: 'b' }]);
+        wf.useWorkflowStore.setState({ selectedNodeId: null, history: [], historyIndex: -1, redoStack: [] });
+        ui.useUIStore.getState().setEditMode('canvas');
+        ui.useUIStore.getState().requestCanvas('fit');
+      });
+      await page.waitForTimeout(650);
+
+      const read = () => page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return {
+          ids: s.nodes.map((n) => n.id),
+          selectedNodeId: s.selectedNodeId,
+          historyLen: s.history.length,
+          historyIndex: s.historyIndex,
+          startDisabled: !!s.nodes.find((n) => n.id === 'start')?.data?.disabled,
+        };
+      });
+
+      await page.locator('.react-flow__node[data-id="start"] .node-card').click();
+      await page.waitForTimeout(120);
+      let s = await read();
+      assert.equal(s.selectedNodeId, 'start');
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(150);
+      s = await read();
+      assert.ok(s.ids.includes('start'), '旧 id=start 节点 Delete 不得删除');
+      assert.equal(s.historyLen, 0);
+
+      const nodeMenu = await openNodeMenu(page, 'start');
+      for (const label of ['复制节点', '创建副本', '禁用节点（运行跳过）', '删除节点']) {
+        const item = nodeMenu.locator('.ant-dropdown-menu-item').filter({ hasText: label });
+        assert.equal(await menuItemDisabled(item), true, `旧 id=start 右键「${label}」应禁用`);
+      }
+      await closeMenu(page);
+
+      const editorMenu = await openEditorMenu(page);
+      assert.equal(await menuItemDisabled(
+        editorMenu.locator('.ant-dropdown-menu-item').filter({ hasText: '禁用（运行时跳过）' }),
+      ), true, '旧 id=start 编辑菜单禁用应禁用');
+      assert.equal(await menuItemDisabled(
+        editorMenu.locator('.ant-dropdown-menu-item').filter({ hasText: '删除' }),
+      ), true, '旧 id=start 编辑菜单删除应禁用');
+      await closeMenu(page);
+
+      const storeResult = await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const st = wf.useWorkflowStore.getState();
+        const before = { historyLen: st.history.length, historyIndex: st.historyIndex };
+        st.removeNode('start');
+        st.removeNode('missing-node');
+        const removedOnly = st.removeNodes(['start']);
+        const removedMixedNone = st.removeNodes(['start', 'missing-node']);
+        const removedStep = st.removeStep('start');
+        const removedSteps = st.removeSteps(['start']);
+        st.setNodeDisabled('start', true);
+        st.toggleNodeDisabled('start');
+        const afterProtected = wf.useWorkflowStore.getState();
+        const protectedState = {
+          ids: afterProtected.nodes.map((n) => n.id),
+          disabled: !!afterProtected.nodes.find((n) => n.id === 'start')?.data?.disabled,
+          historyLen: afterProtected.history.length,
+          historyIndex: afterProtected.historyIndex,
+        };
+        const removedWithNormal = afterProtected.removeSteps(['start', 'a']);
+        const afterRemove = wf.useWorkflowStore.getState();
+        return {
+          before,
+          removedOnly,
+          removedMixedNone,
+          removedStep,
+          removedSteps,
+          protectedState,
+          removedWithNormal,
+          idsAfterRemove: afterRemove.nodes.map((n) => n.id),
+          historyLenAfterRemove: afterRemove.history.length,
+        };
+      });
+      assert.equal(storeResult.removedOnly, 0);
+      assert.equal(storeResult.removedMixedNone, 0);
+      assert.equal(storeResult.removedStep, 0, 'removeStep 对旧 id=start 应拒绝');
+      assert.equal(storeResult.removedSteps, 0);
+      assert.deepEqual(storeResult.protectedState, {
+        ids: ['start', 'a', 'b'],
+        disabled: false,
+        historyLen: storeResult.before.historyLen,
+        historyIndex: storeResult.before.historyIndex,
+      });
+      assert.equal(storeResult.removedWithNormal, 1, '列表删除混入旧 id=start 时只删普通节点');
+      assert.deepEqual(storeResult.idsAfterRemove, ['start', 'b']);
+      assert.equal(storeResult.historyLenAfterRemove, 1, '只删除普通节点时只记一次历史');
+
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(250);
+      s = await read();
+      assert.deepEqual(s.ids, ['start', 'a', 'b'], '撤销应恢复被删普通节点且保留旧 id=start');
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  await test('普通节点右键菜单仍有效：禁用/删除正常，删除只记一次可撤销', async () => {
+    const { page, errors } = await openApp();
+    try {
+      await page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const ui = await import('/src/store/ui-store.ts');
+        const st = wf.useWorkflowStore.getState();
+        st.setNodes([
+          { id: 'start', type: 'startEnd', position: { x: 300, y: 0 }, data: { label: '开始', activityType: 'start', config: {} } },
+          { id: 'normal', type: 'base', position: { x: 300, y: 170 }, data: { label: '普通节点', activityType: 'system.log', config: { message: 'normal' } } },
+        ]);
+        st.setEdges([{ id: 'e1', source: 'start', target: 'normal' }]);
+        wf.useWorkflowStore.setState({ selectedNodeId: null, history: [], historyIndex: -1, redoStack: [] });
+        ui.useUIStore.getState().setEditMode('canvas');
+        ui.useUIStore.getState().requestCanvas('fit');
+      });
+      await page.waitForTimeout(650);
+
+      const read = () => page.evaluate(async () => {
+        const wf = await import('/src/store/workflow-store.ts');
+        const s = wf.useWorkflowStore.getState();
+        return {
+          ids: s.nodes.map((n) => n.id),
+          disabled: !!s.nodes.find((n) => n.id === 'normal')?.data?.disabled,
+          historyLen: s.history.length,
+          historyIndex: s.historyIndex,
+          selectedNodeId: s.selectedNodeId,
+        };
+      });
+
+      let menu = await openNodeMenu(page, 'normal');
+      const disableItem = menu.locator('.ant-dropdown-menu-item').filter({ hasText: '禁用节点（运行跳过）' });
+      const removeItem = menu.locator('.ant-dropdown-menu-item').filter({ hasText: '删除节点' });
+      assert.equal(await menuItemDisabled(disableItem), false, '普通节点右键禁用应可用');
+      assert.equal(await menuItemDisabled(removeItem), false, '普通节点右键删除应可用');
+      await activateMenuItem(disableItem);
+      await page.waitForTimeout(200);
+      let s = await read();
+      assert.equal(s.disabled, true, '普通节点右键禁用应生效');
+      assert.equal(s.historyLen, 1, '禁用只记一次历史');
+
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(250);
+      s = await read();
+      assert.equal(s.disabled, false, '撤销禁用应恢复');
+      assert.equal(s.historyLen, 1);
+      assert.equal(s.historyIndex, -1);
+
+      menu = await openNodeMenu(page, 'normal');
+      await activateMenuItem(menu.locator('.ant-dropdown-menu-item').filter({ hasText: '删除节点' }));
+      await page.waitForTimeout(200);
+      s = await read();
+      assert.deepEqual(s.ids, ['start'], '普通节点右键删除应生效');
+      assert.equal(s.historyLen, 1, 'BaseNode 删除只应记一次历史（removeNode 自带历史）');
+
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(250);
+      s = await read();
+      assert.deepEqual(s.ids, ['start', 'normal'], '一次撤销应恢复普通节点');
+      assert.equal(s.historyLen, 1);
+
+      // EditorHead 编辑菜单对普通节点仍可删除。
+      await page.locator('.react-flow__node[data-id="normal"] .node-card').click();
+      await page.waitForTimeout(150);
+      const editorMenu = await openEditorMenu(page);
+      const headRemove = editorMenu.locator('.ant-dropdown-menu-item').filter({ hasText: '删除' });
+      assert.equal(await menuItemDisabled(headRemove), false, '普通节点编辑菜单删除应可用');
+      await headRemove.click();
+      await page.waitForTimeout(200);
+      s = await read();
+      assert.deepEqual(s.ids, ['start'], '普通节点编辑菜单删除应生效');
+      assert.equal(s.historyLen, 1);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
