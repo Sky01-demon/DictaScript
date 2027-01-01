@@ -293,7 +293,7 @@ class Scheduler:
                         self.next_fire[str(task["id"])] = nxt
         # 加载失败的损坏文件只备份与内存空跑，绝不在启动重建时自动覆盖原文件
         if not self._load_failed:
-            self.persist()
+            self._persist_best_effort()
 
     # ---------- 持久化 ----------
     def load(self) -> None:
@@ -319,17 +319,40 @@ class Scheduler:
                     pass
 
     def persist(self) -> None:
+        """严格落盘：失败清理临时文件并抛出脱敏 SchedulerError（不泄露本机路径）。"""
+        tmp = self.store_file + ".tmp"
         try:
             parent = os.path.dirname(self.store_file)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            tmp = self.store_file + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(self.tasks, fh, ensure_ascii=False, indent=2)
             os.replace(tmp, self.store_file)
             self._load_failed = False
+        except Exception as exc:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except Exception:
+                pass
+            raise SchedulerError(
+                "scheduler_persist_failed",
+                "定时任务保存失败，请检查磁盘空间或数据目录权限后重试；当前内存和已保存的任务保持不变。",
+            ) from exc
+
+    def _persist_best_effort(self) -> bool:
+        """后台路径（启动重建、tick、finish）使用：落盘失败不打断内存状态与回执。"""
+        try:
+            self.persist()
+            return True
         except Exception:
-            pass
+            return False
+
+    def _snapshot_crud_state(self):
+        return copy.deepcopy(self.tasks), dict(self.next_fire), dict(self.retry_due)
+
+    def _restore_crud_state(self, snapshot) -> None:
+        self.tasks, self.next_fire, self.retry_due = snapshot
 
     # ---------- 事件 ----------
     def _emit(self, etype: str, data: Any) -> None:
@@ -359,15 +382,20 @@ class Scheduler:
     def create(self, task: Optional[dict] = None) -> dict:
         payload = copy.deepcopy(task or {})
         with self.lock:
-            full = dict(payload)
-            full["id"] = f"sched_{int(time.time() * 1000)}_{random.randint(0, 9999)}"
-            full["createdAt"] = iso_now()
-            if "enabled" not in full:
-                full["enabled"] = True
-            self.tasks.append(full)
-            if full.get("enabled"):
-                self._schedule_one(full)
-            self.persist()
+            snapshot = self._snapshot_crud_state()
+            try:
+                full = dict(payload)
+                full["id"] = f"sched_{int(time.time() * 1000)}_{random.randint(0, 9999)}"
+                full["createdAt"] = iso_now()
+                if "enabled" not in full:
+                    full["enabled"] = True
+                self.tasks.append(full)
+                if full.get("enabled"):
+                    self._schedule_one(full)
+                self.persist()
+            except Exception:
+                self._restore_crud_state(snapshot)
+                raise
             self._emit_updated()
             return copy.deepcopy(full)
 
@@ -376,13 +404,18 @@ class Scheduler:
             task = self._find(task_id)
             if task is None:
                 return None
-            task.update(copy.deepcopy(patch or {}))
-            task["id"] = task_id
-            self.next_fire.pop(str(task_id), None)
-            self.retry_due.pop(str(task_id), None)
-            if task.get("enabled"):
-                self._schedule_one(task)
-            self.persist()
+            snapshot = self._snapshot_crud_state()
+            try:
+                task.update(copy.deepcopy(patch or {}))
+                task["id"] = task_id
+                self.next_fire.pop(str(task_id), None)
+                self.retry_due.pop(str(task_id), None)
+                if task.get("enabled"):
+                    self._schedule_one(task)
+                self.persist()
+            except Exception:
+                self._restore_crud_state(snapshot)
+                raise
             self._emit_updated()
             return copy.deepcopy(task)
 
@@ -395,14 +428,20 @@ class Scheduler:
                 directory = self._task_dir(task_id)
             except ValueError:
                 return {"success": False, "error": "非法的任务标识，未删除任何文件"}
-            self.next_fire.pop(str(task_id), None)
-            self.retry_due.pop(str(task_id), None)
-            self.tasks = [t for t in self.tasks if str(t.get("id")) != str(task_id)]
+            snapshot = self._snapshot_crud_state()
+            try:
+                self.next_fire.pop(str(task_id), None)
+                self.retry_due.pop(str(task_id), None)
+                self.tasks = [t for t in self.tasks if str(t.get("id")) != str(task_id)]
+                self.persist()
+            except Exception:
+                self._restore_crud_state(snapshot)
+                raise
+            # 保存成功后才清理日志目录；保存失败时任务和日志都保持原样。
             try:
                 shutil.rmtree(directory, ignore_errors=True)
             except Exception:
                 pass
-            self.persist()
             self._emit_updated()
             return {"success": True}
 
@@ -411,24 +450,28 @@ class Scheduler:
             task = self._find(task_id)
             if task is None:
                 return None
-            task["enabled"] = bool(enabled)
-            self.next_fire.pop(str(task_id), None)
-            if not task["enabled"]:
-                self.retry_due.pop(str(task_id), None)
-            else:
-                self._schedule_one(task)
-            self.persist()
+            snapshot = self._snapshot_crud_state()
+            try:
+                task["enabled"] = bool(enabled)
+                self.next_fire.pop(str(task_id), None)
+                if not task["enabled"]:
+                    self.retry_due.pop(str(task_id), None)
+                else:
+                    self._schedule_one(task)
+                self.persist()
+            except Exception:
+                self._restore_crud_state(snapshot)
+                raise
             self._emit_updated()
             return copy.deepcopy(task)
 
     def _schedule_one(self, task: dict) -> None:
+        """只计算/写入内存调度；持久化与 updated 事件由外层 CRUD 一次性提交。"""
         res = _compute_next_fire(task, time.time())
         if res is None:
             return
         nxt, auto_disabled = res
         if auto_disabled:
-            self.persist()
-            self._emit_updated()
             return
         self.next_fire[str(task["id"])] = nxt
 
@@ -608,7 +651,7 @@ class Scheduler:
                 self.next_fire.pop(session["taskId"], None)
         self.running.discard(session["taskId"])
         self.sessions.pop(session["runId"], None)
-        self.persist()
+        self._persist_best_effort()
         self._emit_updated()
         if task is not None and session["taskId"] not in self.retry_due:
             # 用户手动停用后不再重试；一次任务的自动停用不算用户停用
@@ -797,7 +840,7 @@ class Scheduler:
                     if res is not None:
                         nxt, auto_disabled = res
                         if auto_disabled:
-                            self.persist()
+                            self._persist_best_effort()
                             self._emit_updated()
                         else:
                             self.next_fire[task_id] = nxt
@@ -808,7 +851,7 @@ class Scheduler:
                 self._trigger(task, 1, "定时触发", now=now_ts)
                 if task.get("type") == "once":
                     task["enabled"] = False
-                    self.persist()
+                    self._persist_best_effort()
                     self._emit_updated()
                 else:
                     if task.get("enabled"):
