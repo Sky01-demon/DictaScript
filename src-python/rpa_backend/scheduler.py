@@ -10,7 +10,9 @@
 """
 from __future__ import annotations
 
+import collections
 import copy
+import hashlib
 import json
 import os
 import random
@@ -27,6 +29,7 @@ RUN_LOG_MAX = 50
 HARD_TIMEOUT_SEC = 2 * 60 * 60
 DEFAULT_RETRY_INTERVAL_SECONDS = 30
 RUNTIME_MODE_ENV = "DICTASCRIPT_RUNTIME_MODE"
+FINISH_RECEIPT_MAX = 512
 
 
 class SchedulerError(Exception):
@@ -226,6 +229,8 @@ class Scheduler:
         self.retry_due: dict[str, tuple[float, int, bool]] = {}
         self.running: set[str] = set()
         self.sessions: dict[str, dict] = {}
+        # 仅保存已成功 finish_run 的 (runId -> 结果摘要)，有界且不保存原始 message。
+        self._finish_receipts: collections.OrderedDict[str, str] = collections.OrderedDict()
         self.events: list[dict] = []
         self.event_seq = 0
         self.lock = threading.RLock()
@@ -745,12 +750,35 @@ class Scheduler:
             self._append_log_file(session, str(line))
             return True
 
+    @staticmethod
+    def _finish_receipt_digest(success: bool, message: str) -> str:
+        return hashlib.sha256((b"1\n" if success else b"0\n") + message.encode("utf-8")).hexdigest()
+
+    def _remember_finish_receipt(self, run_id: str, digest: str) -> None:
+        receipts = self._finish_receipts
+        if run_id in receipts:
+            receipts.move_to_end(run_id)
+        receipts[run_id] = digest
+        while len(receipts) > FINISH_RECEIPT_MAX:
+            receipts.popitem(last=False)
+
     def finish_run(self, run_id: str, success: bool, message: str = "", now: Optional[float] = None) -> dict:
+        ok = bool(success)
+        msg = str(message or "")
+        digest = self._finish_receipt_digest(ok, msg)
+        run_key = str(run_id)
         with self.lock:
-            session = self.sessions.get(str(run_id))
+            session = self.sessions.get(run_key)
             if session is None:
-                return {"success": False, "error": "运行会话不存在或已结束"}
-            self._finalize(session, bool(success), str(message or ""), allow_retry=True, now=now)
+                prior = self._finish_receipts.get(run_key)
+                if prior is None:
+                    return {"success": False, "error": "运行会话不存在或已结束"}
+                if prior == digest:
+                    self._finish_receipts.move_to_end(run_key)
+                    return {"success": True}
+                return {"success": False, "error": "运行会话已按其他结果收尾，拒绝冲突回执"}
+            self._finalize(session, ok, msg, allow_retry=True, now=now)
+            self._remember_finish_receipt(run_key, digest)
             return {"success": True}
 
     # ---------- 日志 API ----------

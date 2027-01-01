@@ -17,6 +17,15 @@ interface RunEvent {
   title: string;
 }
 
+interface RunOutcome {
+  success: boolean;
+  message: string;
+}
+
+const errorMessage = (err: any): string => (
+  err && typeof err.message === 'string' ? err.message : String(err)
+);
+
 const SchedulerRunner: React.FC = () => {
   const queueRef = useRef<RunEvent[]>([]);
   const busyRef = useRef(false);
@@ -26,6 +35,80 @@ const SchedulerRunner: React.FC = () => {
     if (!api?.onRun || !api?.runSource) return;
     let disposed = false;
 
+    // 日志是旁路：同步抛错或异步拒绝都不能影响执行结论，也不能留下未处理拒绝。
+    const writeLog = (runId: string, line: string) => {
+      if (typeof api.runLog !== 'function') return;
+      try {
+        Promise.resolve(api.runLog(runId, line)).catch(() => { /* 忽略日志写入失败 */ });
+      } catch { /* 忽略日志写入失败 */ }
+    };
+
+    // 收尾与执行分离：只接收固定的终态结果，传输异常最多同值补发一次；
+    // 后端明确返回 {success:false} 时只做诊断，绝不反转成功/失败或换值重发。
+    const deliverReceipt = async (runId: string, outcome: RunOutcome) => {
+      if (typeof api.runFinished !== 'function') return;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let receipt: any;
+        try {
+          receipt = await api.runFinished(runId, outcome.success, outcome.message);
+        } catch (err: any) {
+          if (attempt === 0) continue; // 同值补发一次
+          console.warn(
+            `[SchedulerRunner] 运行 ${runId} 收尾回执发送失败（已同值重试一次，`
+            + `结果=${outcome.success ? '成功' : '失败'}）: ${errorMessage(err)}`,
+          );
+          return;
+        }
+        if (receipt && receipt.success === false) {
+          const detail = receipt.error ?? receipt.message ?? '未知原因';
+          console.warn(
+            `[SchedulerRunner] 运行 ${runId} 收尾回执被后端明确拒绝（`
+            + `结果=${outcome.success ? '成功' : '失败'}）: ${String(detail)}`,
+          );
+        }
+        return;
+      }
+    };
+
+    // 只负责执行并给出唯一终态；无法执行（会话已结束）时返回 null。
+    const executeRun = async (ev: RunEvent): Promise<RunOutcome | null> => {
+      let source: any;
+      try {
+        source = await api.runSource(ev.runId);
+      } catch (err: any) {
+        return { success: false, message: `运行器异常: ${errorMessage(err)}` };
+      }
+      if (!source) return null; // 会话已结束（例如被强制超时收尾），不再重复收尾
+
+      let flow: any;
+      try {
+        flow = JSON.parse(source.workflowJson);
+      } catch (err: any) {
+        const message = `流程文件解析失败: ${errorMessage(err)}`;
+        writeLog(ev.runId, `[error] ${message}`);
+        return { success: false, message };
+      }
+
+      const engine = new WorkflowEngine();
+      try {
+        engine.load(flow.nodes || [], flow.edges || [], flow.variables || [], flow.elements || []);
+      } catch (err: any) {
+        return { success: false, message: `运行器异常: ${errorMessage(err)}` };
+      }
+      try {
+        await engine.run({
+          onLog: (level, message) => {
+            writeLog(ev.runId, `[${level}] ${message}`);
+          },
+        });
+        return { success: true, message: '运行成功' };
+      } catch (err: any) {
+        const message = `运行失败: ${errorMessage(err)}`;
+        writeLog(ev.runId, `[error] ${message}`);
+        return { success: false, message };
+      }
+    };
+
     const runOne = async (ev: RunEvent) => {
       if (busyRef.current) {
         queueRef.current.push(ev);
@@ -33,31 +116,11 @@ const SchedulerRunner: React.FC = () => {
       }
       busyRef.current = true;
       try {
-        const source: any = await api.runSource(ev.runId);
-        if (!source) return; // 会话已结束（例如被强制超时收尾），不再重复收尾
-        let flow: any;
-        try {
-          flow = JSON.parse(source.workflowJson);
-        } catch (err: any) {
-          await api.runLog?.(ev.runId, `[error] 流程文件解析失败: ${err.message}`);
-          await api.runFinished?.(ev.runId, false, `流程文件解析失败: ${err.message}`);
-          return;
-        }
-        const engine = new WorkflowEngine();
-        engine.load(flow.nodes || [], flow.edges || [], flow.variables || [], flow.elements || []);
-        try {
-          await engine.run({
-            onLog: (level, message) => {
-              void api.runLog?.(ev.runId, `[${level}] ${message}`);
-            },
-          });
-          await api.runFinished?.(ev.runId, true, '运行成功');
-        } catch (err: any) {
-          try { await api.runLog?.(ev.runId, `[error] 运行失败: ${err.message}`); } catch { /* 忽略日志写入失败 */ }
-          await api.runFinished?.(ev.runId, false, `运行失败: ${err.message}`);
-        }
+        const outcome = await executeRun(ev);
+        if (outcome) await deliverReceipt(ev.runId, outcome);
       } catch (err: any) {
-        try { await api.runFinished?.(ev.runId, false, `运行器异常: ${err.message}`); } catch { /* 忽略 */ }
+        // 执行与收尾内部均已兜底；这里只防止意外异常逃逸成未处理拒绝。
+        console.warn(`[SchedulerRunner] 运行 ${ev.runId} 出现未预期异常: ${errorMessage(err)}`);
       } finally {
         busyRef.current = false;
         const next = queueRef.current.shift();
