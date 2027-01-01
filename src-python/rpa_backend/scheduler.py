@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import collections
 import copy
 import hashlib
 import json
@@ -19,7 +20,6 @@ import re
 import shutil
 import threading
 import time
-from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
@@ -228,7 +228,7 @@ class Scheduler:
         self.running: set[str] = set()
         self.sessions: dict[str, dict] = {}
         # 仅保存已成功 finish_run 的 (runId -> 结果摘要)，有界且不保存原始 message。
-        self._finish_receipts: "OrderedDict[str, str]" = OrderedDict()
+        self._finish_receipts: collections.OrderedDict[str, str] = collections.OrderedDict()
         self.events: list[dict] = []
         self.event_seq = 0
         self.lock = threading.RLock()
