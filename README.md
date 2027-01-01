@@ -142,7 +142,7 @@ cd src-python
 uv sync --python 3.12
 cd ..
 
-# 运行 macOS / 跨平台 Python 后端测试（请用 3.12）
+# 运行 macOS / 跨平台 Python 后端测试（请用 3.12；会移动鼠标、输入按键、读写剪贴板）
 cd src-python && .venv/bin/python -m unittest discover -s tests -v && cd ..
 
 # 前端引擎检查
@@ -158,8 +158,9 @@ node scripts/tauri-build.mjs
 # Tauri release 构建：Nuitka 后端 + 自包含的 release-tauri/DictaScript.app
 node scripts/tauri-build.mjs --release
 
-# release 打包逻辑的单元测试（外部命令全部 mock，任意平台可跑）
-node --test scripts/tests/macos-bundle.test.mjs
+# 不碰真实桌面的测试（外部命令与系统接口全部 mock，任意平台可跑）
+node --test scripts/tests/macos-bundle.test.mjs scripts/tests/tauri-test.test.mjs
+python3.12 -m unittest discover -s src-python/tests -p test_macos_headless.py
 ```
 
 - **已适配的 macOS 原生能力**：`AXUIElement` + `Quartz CGEvent` 原生桌面元素拾取与操作、macOS Office / PDF（`python-docx` / `textutil` / Quartz CoreText）、Vision OCR（含 `image.findText` 的 Retina 逻辑坐标换算）、系统信息（`sysctl`）、剪贴板（`pbcopy`/`pbpaste`）、系统通知（`osascript`）、进程管理（`ps`/`pgrep`/`open`）、原生文件/消息对话框、窗口枚举与激活、废纸篓删除、全屏截图（`screencapture`）、Dock 重开恢复、Chrome/Edge/Chromium 与 Python 3 路径探测。
@@ -180,7 +181,7 @@ macOS 的隐私权限（TCC）按“发起进程”记录。debug 构建从终�
 
 - 仅在 Apple Silicon arm64 上验证过构建；Intel Mac、安装包、正式签名与公证均未验证（见上文范围说明）。
 - release `.app` 不含 Windows 语音助手，也不支持「导出便携机器人」（该功能依赖 Windows 的目录布局）。
-- CI 目前只在 `windows-latest` 上运行 TypeScript 类型检查、FlowTree 检查、`.app` 打包单元测试（mock）和 Python 语法编译，无法覆盖 AX/Quartz、权限弹窗和系统集成；macOS 行为以本机实机记录为准。
+- CI 在 `windows-latest` 上运行 TypeScript 类型检查、FlowTree 检查和 Python 语法编译，并在 Windows 与 macOS 上运行构建脚本、键盘输入、剪贴板的 mock 测试，无法覆盖真实的 AX/Quartz、权限弹窗和系统集成；macOS 行为以本机实机记录为准。
 - debug 模式直接运行 `src-python/.venv` 里的 Python，因此运行机器必须保留该虚拟环境；PATH 上的 `python3` 若为 3.9，后端无法启动。
 - Word 转 PDF 依次尝试 LibreOffice（如已安装）、Microsoft Word（AppleScript，如已安装）和 `textutil` + CoreText 回退；回退路径生成的是按文本重新排版的 PDF，不保证与 Word 原排版一致。
 - Windows 专属组件（COM UI Automation、Win32 专用能力等）在 macOS 上返回 `unsupported_platform` 结构化错误。
