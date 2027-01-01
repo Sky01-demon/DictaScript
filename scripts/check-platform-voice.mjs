@@ -33,7 +33,7 @@ try {
   const report = { started: new Date().toISOString(), browser: browser.version(), assets: {}, checks: [] };
   const exeDir = 'C:\\测试 安装目录';
   const exe = `${exeDir}\\voice-assistant\\DictaScript 语音助手.exe`;
-  for (const width of [1100, 1280, 1366, 1536]) {
+  for (const width of [1100, 1280, 1366, 1480, 1481, 1536]) {
     const page = await browser.newPage({ viewport: { width, height: 800 }, deviceScaleFactor: 1,
       locale: 'zh-CN', serviceWorkers: 'block', reducedMotion: 'reduce' });
     page.setDefaultTimeout(7000);
@@ -99,7 +99,7 @@ try {
       await voice.waitFor();
       await page.evaluate(() => document.fonts.ready);
       assert.ok(await voice.locator('svg[data-icon="audio"]').isVisible());
-      assert.equal(await voice.locator('.tb-label-optional').isVisible(), width > 1280);
+      assert.equal(await voice.locator('.tb-label-optional').isVisible(), width > 1480);
       await shot('toolbar', 66);
       const idle = await checkLayout('idle');
       await toolbar.locator('.flow-name').click();
