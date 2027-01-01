@@ -124,10 +124,10 @@ node scripts/tauri-installer.mjs --skip-build
 
 ### macOS 运行说明（源码构建 / 开发预览版）
 
-本分支的 macOS 支持定位为 **源码构建 / 开发预览版 macOS 支持**：在 Apple Silicon（arm64）上，用 `src-python/.venv` 里的 Python 3.12 做 Tauri 2 **debug** 构建并运行。以下内容留到下一阶段单独确认：
+本分支的 macOS 支持定位为 **源码构建 / 开发预览版 macOS 支持**：在 Apple Silicon（arm64）上，用 `src-python/.venv` 里的 Python 3.12 做 Tauri 2 构建并运行。以下内容留到下一阶段单独确认：
 
-- 正式安装包：macOS 上的 Nuitka release 加固打包尚未配置（`node scripts/tauri-build.mjs --release` 在非 Windows 上会直接报错退出）。
-- 代码签名与公证（signing / notarization）：当前 debug 产物未签名、未公证。
+- 正式安装包：`node scripts/tauri-build.mjs --release` 会生成自包含的 `release-tauri/DictaScript.app`（内含 Nuitka 加固运行时，不依赖 `src-python/.venv`），但没有 DMG / PKG。
+- 代码签名与公证（signing / notarization）：`.app` 只有 ad-hoc 签名、未公证；从网络下载后会被 Gatekeeper 拦截，且每次重新构建后都需要重新授予辅助功能与屏幕录制权限。
 - Intel（x86_64）Mac：尚未验证。
 
 当前桌面端基于 **Tauri 2**（`src-tauri/` + `src-python/`）。Windows 原有逻辑不受影响。
@@ -154,6 +154,12 @@ node scripts/tauri-build.mjs
 
 # 启动 Tauri debug 壳
 ./release-tauri/DictaScript-debug
+
+# Tauri release 构建：Nuitka 后端 + 自包含的 release-tauri/DictaScript.app
+node scripts/tauri-build.mjs --release
+
+# release 打包逻辑的单元测试（外部命令全部 mock，任意平台可跑）
+node --test scripts/tests/macos-bundle.test.mjs
 ```
 
 - **已适配的 macOS 原生能力**：`AXUIElement` + `Quartz CGEvent` 原生桌面元素拾取与操作、macOS Office / PDF（`python-docx` / `textutil` / Quartz CoreText）、Vision OCR（含 `image.findText` 的 Retina 逻辑坐标换算）、系统信息（`sysctl`）、剪贴板（`pbcopy`/`pbpaste`）、系统通知（`osascript`）、进程管理（`ps`/`pgrep`/`open`）、原生文件/消息对话框、窗口枚举与激活、废纸篓删除、全屏截图（`screencapture`）、Dock 重开恢复、Chrome/Edge/Chromium 与 Python 3 路径探测。
@@ -172,8 +178,9 @@ macOS 的隐私权限（TCC）按“发起进程”记录。debug 构建从终�
 
 #### 已知限制
 
-- 仅验证了 Apple Silicon arm64 的 debug 构建；Intel Mac、release 安装包、签名与公证均未验证（见上文范围说明）。
-- CI 目前只在 `windows-latest` 上运行 TypeScript 类型检查、FlowTree 检查和 Python 语法编译，无法覆盖 AX/Quartz、权限弹窗和系统集成；macOS 行为以本机实机记录为准。
+- 仅在 Apple Silicon arm64 上验证过构建；Intel Mac、安装包、正式签名与公证均未验证（见上文范围说明）。
+- release `.app` 不含 Windows 语音助手，也不支持「导出便携机器人」（该功能依赖 Windows 的目录布局）。
+- CI 目前只在 `windows-latest` 上运行 TypeScript 类型检查、FlowTree 检查、`.app` 打包单元测试（mock）和 Python 语法编译，无法覆盖 AX/Quartz、权限弹窗和系统集成；macOS 行为以本机实机记录为准。
 - debug 模式直接运行 `src-python/.venv` 里的 Python，因此运行机器必须保留该虚拟环境；PATH 上的 `python3` 若为 3.9，后端无法启动。
 - Word 转 PDF 依次尝试 LibreOffice（如已安装）、Microsoft Word（AppleScript，如已安装）和 `textutil` + CoreText 回退；回退路径生成的是按文本重新排版的 PDF，不保证与 Word 原排版一致。
 - Windows 专属组件（COM UI Automation、Win32 专用能力等）在 macOS 上返回 `unsupported_platform` 结构化错误。

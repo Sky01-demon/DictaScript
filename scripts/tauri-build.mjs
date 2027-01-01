@@ -7,7 +7,8 @@
  *    脚本把 Rust/MinGW 工具链、Cargo target 与图标都放到纯 ASCII 路径，并用 TAURI_CONFIG 覆盖图标路径；
  *  - Tauri 的 [lib] 只能 crate-type = ["rlib"]（GNU ld 链接 cdylib 会报 export ordinal too large）；
  *  - release 模式要先 `tauri-runtime build` 用 Nuitka 生成加固的 Python 运行时（src-python/dist/runtime）。
- *  - macOS / Linux：使用 PATH 上的 cargo/rustc，以及 src-python/.venv/bin/python（debug）。
+ *  - macOS / Linux：使用 PATH 上的 cargo/rustc，以及 src-python/.venv/bin/python（debug）；
+ *  - macOS release：产物是自包含、ad-hoc 签名的 release-tauri/DictaScript.app（见 scripts/lib/macos-bundle.mjs）。
  *
  * 用法：
  *   node scripts/tauri-build.mjs            # debug 构建（Python 以 venv 脚本运行，改后端立即生效）
@@ -22,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assembleMacApp, assertRuntimeStarts, nuitkaPlatformArgs } from './lib/macos-bundle.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -29,6 +31,7 @@ const release = args.includes('--release');
 const skipPy = args.includes('--skip-py');
 const noUi = args.includes('--no-ui');
 const isWin = process.platform === 'win32';
+const isMac = process.platform === 'darwin';
 
 // Fresh checkouts have no author-specific D:\ paths. Set RPA_TOOLCHAIN,
 // RPA_TARGET_DIR and RPA_ASSETS_DIR to ASCII-only directories (MinGW's
@@ -57,6 +60,15 @@ function resolvePythonVenv() {
   if (process.env.RPA_TAURI_PYTHON) return process.env.RPA_TAURI_PYTHON;
   if (isWin) return path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
   return path.join(repo, 'src-python', '.venv', 'bin', 'python');
+}
+
+function resolveSitePackages() {
+  if (isWin) return path.join(repo, 'src-python', '.venv', 'Lib', 'site-packages');
+  // 不用 site.getsitepackages()[0]：它的顺序因平台而异，purelib 才是确定值。
+  const res = spawnSync(pyVenv, ['-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], { encoding: 'utf8' });
+  const dir = String(res.stdout || '').trim();
+  if (res.status !== 0 || !dir) fail(`无法解析 site-packages：${res.stderr || res.error || pyVenv}`);
+  return dir;
 }
 
 const cargo = resolveCargo();
@@ -146,20 +158,23 @@ if (!noUi) {
 }
 
 // ---------- 3. Python 运行时（release 才需要 Nuitka 加固产物） ----------
+const runtimeDir = path.join(repo, 'src-python', 'dist', 'runtime');
+const runtimeExe = path.join(runtimeDir, isWin ? 'runtime.exe' : 'runtime');
 if (release && !skipPy) {
-  if (!isWin) {
-    fail('当前仓库的 Nuitka release 加固流水线面向 Windows（MinGW）。macOS/Linux 请先用 debug 构建验证。');
+  if (!isWin && !isMac) {
+    fail('Nuitka release 加固流水线目前支持 Windows（MinGW）与 macOS。Linux 请先用 debug 构建验证。');
   }
-  const tr = path.join(repo, 'src-python', '.venv', 'Scripts', 'tauri-runtime.exe');
+  const tr = isWin
+    ? path.join(repo, 'src-python', '.venv', 'Scripts', 'tauri-runtime.exe')
+    : path.join(path.dirname(pyVenv), 'tauri-runtime');
   if (!fs.existsSync(tr)) fail(`找不到 tauri-runtime：${tr}（请确认已安装 python-sdk）`);
-  run(tr, ['build'], { cwd: path.join(repo, 'src-python'), env });
-  const runtimeExe = path.join(repo, 'src-python', 'dist', 'runtime', 'runtime.exe');
+  const pySite = resolveSitePackages();
+  run(tr, ['build', '--', ...nuitkaPlatformArgs(process.platform, pySite)], { cwd: path.join(repo, 'src-python'), env });
   if (!fs.existsSync(runtimeExe)) fail(`Nuitka 打包完成但未找到 ${runtimeExe}`);
   // LGPLv3: pynput stays external to the compiled executable. Ship the exact
-  // unmodified wheel sources + licence beside runtime.exe so users can replace
+  // unmodified wheel sources + licence beside the runtime so users can replace
   // the library without rebuilding. recorder.py loads runtime/vendor/pynput.
-  const pySite = path.join(repo, 'src-python', '.venv', 'Lib', 'site-packages');
-  const pyVendor = path.join(repo, 'src-python', 'dist', 'runtime', 'vendor');
+  const pyVendor = path.join(runtimeDir, 'vendor');
   const pynputSrc = path.join(pySite, 'pynput');
   const pynputDst = path.join(pyVendor, 'pynput');
   if (!fs.existsSync(path.join(pynputSrc, '__init__.py'))) fail('缺少 pynput 源码，无法生成 LGPL 可替换运行时');
@@ -185,11 +200,18 @@ if (release && !skipPy) {
   fs.copyFileSync(sixSrc, path.join(pyVendor, 'six.py'));
   fs.copyFileSync(path.join(pySite, sixDist, 'LICENSE'), path.join(pyVendor, 'LICENSE-six-MIT.txt'));
   console.log(`\n[tauri-build] pynput 以未修改源码随运行时提供：${pynputDst}`);
+  if (isMac) {
+    try {
+      assertRuntimeStarts(runtimeExe, { env, spawn: spawnSync });
+    } catch (err) {
+      fail(err.message);
+    }
+  }
   const mb = (fs.statSync(runtimeExe).size / 1024 / 1024).toFixed(1);
   console.log(`\n[tauri-build] ✅ Python 加固运行时已生成：${runtimeExe}（${mb} MB）`);
 } else if (release && skipPy) {
-  const runtimeDir = path.join(repo, 'src-python', 'dist', 'runtime');
-  if (!fs.existsSync(path.join(runtimeDir, 'runtime.exe'))) {
+  if (!fs.existsSync(runtimeExe)) {
+    if (isMac) fail(`--skip-py 需要已有的运行时，但没有找到 ${runtimeExe}；请先不带 --skip-py 构建一次。`);
     console.log('\n[tauri-build] ⚠️ --skip-py：复用已有 runtime（若不存在，release 运行时会找不到后端）');
   }
 }
@@ -206,6 +228,16 @@ const builtExe = path.join(targetDir, profile, builtName);
 if (!fs.existsSync(builtExe)) fail(`构建结束但找不到产物：${builtExe}`);
 const outDir = path.join(repo, 'release-tauri');
 fs.mkdirSync(outDir, { recursive: true });
+if (release && isMac) {
+  // 单独的可执行文件在 .app 之外找不到 Resources/runtime，所以 macOS release 只产出 .app。
+  try {
+    const app = assembleMacApp({ repo, builtExe, runtimeDir, outDir, run });
+    console.log(`\n[tauri-build] ✅ macOS 应用包（ad-hoc 签名，未公证）：${app}`);
+  } catch (err) {
+    fail(`组装 .app 失败：${err.message}`);
+  }
+  process.exit(0);
+}
 const outName = isWin
   ? (release ? 'DictaScript.exe' : 'DictaScript-debug.exe')
   : (release ? 'DictaScript' : 'DictaScript-debug');
