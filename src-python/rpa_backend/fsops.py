@@ -147,12 +147,66 @@ def write_file(path: str, content: str, encoding: str = "utf-8", mode: str = "ov
     return {"success": True, "bytes": len(data)}
 
 
+def _transfer_path(path: str) -> str:
+    """解析已有路径前缀，保留尚未创建的目标后缀；失效链接不能当作新文件。"""
+    missing = []
+    cur = os.path.join(os.getcwd(), path) if not os.path.isabs(path) else path
+    while True:
+        try:
+            resolved = os.path.realpath(cur, strict=True)
+        except FileNotFoundError:
+            parent, name = os.path.split(cur)
+            if parent == cur or os.path.lexists(cur) or name == '..':
+                raise
+            missing.append(name)
+            cur = parent
+        else:
+            return os.path.normpath(os.path.join(resolved, *reversed(missing)))
+
+
+def _contains_path(directory: str, child: str, resolved: str) -> bool:
+    """同时检查路径中的目录项和真实父目录，兼容大小写不敏感卷与联接。"""
+    folder = os.stat(directory)
+    for path in {os.path.abspath(child), resolved}:
+        parent = os.path.dirname(path)
+        while True:
+            try:
+                ancestor = os.stat(parent)
+            except FileNotFoundError:
+                pass  # 目标的中间目录可能尚不存在
+            else:
+                if folder.st_ino and os.path.samestat(folder, ancestor):
+                    return True
+                if os.path.normcase(parent) == os.path.normcase(os.path.abspath(directory)):
+                    return True
+            if parent == os.path.dirname(parent):
+                break
+            parent = os.path.dirname(parent)
+    return False
+
+
+def _check_transfer(source: str, target: str, overwrite: bool) -> None:
+    if not source or not os.path.exists(source):
+        raise ValueError(f"源不存在: {source}")
+    if not target:
+        raise ValueError("目标路径为空，已取消操作")
+    exists_target = os.path.exists(target)
+    if exists_target and not overwrite:
+        raise ValueError(f"目标已存在: {target}")
+    src, dst = _transfer_path(source), _transfer_path(target)
+    if os.path.normcase(src) == os.path.normcase(dst) or (
+        exists_target and os.stat(source).st_ino and os.path.samefile(source, target)
+    ):
+        raise ValueError("源路径与目标路径相同，已取消操作")
+    if os.path.isdir(target) and _contains_path(target, source, src):
+        raise ValueError("目标目录包含源路径，已取消操作")
+    if os.path.isdir(source) and _contains_path(source, target, dst):
+        raise ValueError("目标路径位于源目录内部，已取消操作")
+
+
 def copy(source: str, target: str, overwrite: bool = True) -> dict:
     try:
-        if not os.path.exists(source):
-            return {"success": False, "error": f"源不存在: {source}"}
-        if os.path.exists(target) and not overwrite:
-            return {"success": False, "error": f"目标已存在: {target}"}
+        _check_transfer(source, target, overwrite)
         parent = os.path.dirname(target)
         if parent:
             os.makedirs(parent, exist_ok=True)
@@ -169,11 +223,8 @@ def copy(source: str, target: str, overwrite: bool = True) -> dict:
 
 def move(source: str, target: str, overwrite: bool = True) -> dict:
     try:
-        if not os.path.exists(source):
-            return {"success": False, "error": f"源不存在: {source}"}
+        _check_transfer(source, target, overwrite)
         if os.path.exists(target):
-            if not overwrite:
-                return {"success": False, "error": f"目标已存在: {target}"}
             if os.path.isdir(target):
                 shutil.rmtree(target, ignore_errors=True)
             else:
