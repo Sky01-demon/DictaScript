@@ -41,22 +41,27 @@ interface Recorded {
   logs: string[];
   logCount: number;
   finishedCalls: number;
+  /** 传给 cli_finished 的显式退出码（未传 = undefined，由 Rust 按 ok 推导 0/1） */
+  code: number | null | undefined;
 }
 
 async function runWith(fn: (api: CliApi) => Promise<void>, api: Partial<CliApi>): Promise<Recorded> {
   const rec: Recorded = {
-    ok: false, message: '', variables: null, errors: [], warnings: [], logs: [], logCount: 0, finishedCalls: 0,
+    ok: false, message: '', variables: null, errors: [], warnings: [], logs: [], logCount: 0, finishedCalls: 0, code: undefined,
   };
   const full: CliApi = {
     info: api.info,
+    prompt: api.prompt,
+    print: api.print,
     log: api.log || (async (level, message) => { rec.logCount++; rec.logs.push(`[${level}] ${message}`); }),
-    finished: api.finished || (async (ok, message, variables, errors, warnings) => {
+    finished: api.finished || (async (ok, message, variables, errors, warnings, code) => {
       rec.finishedCalls++;
       rec.ok = ok;
       rec.message = message;
       rec.variables = variables;
       rec.errors = errors || [];
       rec.warnings = warnings || [];
+      rec.code = code;
     }),
   };
   await fn(full);
@@ -451,6 +456,27 @@ async function main() {
 
     const badTree = await runAction('nodes', ['tree', 'nope.rpa.json']);
     check('tree 文件不存在 → 用法错误退出码 2', badTree.ok === false && badTree.code === 2, badTree.message);
+  }
+
+  console.log('\n[10] 用户在断点提示按 q 停止 → cancelled，退出码 130（与上游 robot/GUI 约定一致）');
+  {
+    const workflow = {
+      name: '停止测试',
+      nodes: [node('start', 'start'), node('n1', 'test.echo', { value: 'a' }), node('n2', 'test.echo', { value: 'b' }), node('end', 'flow.end')],
+      edges: [edge('start', 'n1'), edge('n1', 'n2'), edge('n2', 'end')],
+    };
+    const prompts: string[] = [];
+    const rec = await runWith(runCliFlow, {
+      info: async () => ({ ...makeInfo(workflow), breakpoints: ['n2'] }),
+      prompt: async (text: string) => { prompts.push(text); return 'q'; },
+    });
+    check('断点处提示一次并停止', prompts.length === 1 && prompts[0].startsWith('Breakpoint: next "n2"'), JSON.stringify(prompts));
+    check('停止 = cancelled 而非普通失败', rec.ok === false && rec.message === 'Run stopped by user' && rec.code === 130 && rec.finishedCalls === 1, JSON.stringify({ ok: rec.ok, m: rec.message, code: rec.code }));
+    check('停止前已执行的步骤不报错', !rec.logs.some(l => l.includes('[error]')), rec.logs.join(' | '));
+    check('停住的那一步不再执行（n1 已跑、n2 未跑）', rec.variables?.echoed === 'a', JSON.stringify(rec.variables));
+
+    const recRun = await runWith(runCliFlow, { info: async () => makeInfo(workflow) });
+    check('正常跑完不传显式退出码（Rust 推导 0）', recRun.ok === true && recRun.code === undefined, JSON.stringify({ ok: recRun.ok, code: recRun.code }));
   }
 
   console.log(`\n结果：${passed} 通过，${failed} 失败`);

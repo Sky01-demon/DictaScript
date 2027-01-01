@@ -740,7 +740,7 @@ fn parse_group(args: &[String], group: &'static str) -> Result<GroupArgs, String
 pub fn command_help(topic: &str, program: &str) -> String {
     let key = topic.trim().to_lowercase();
     let text = match key.as_str() {
-        "run" | "运行" => format!("run <flow-file> [options] — Run a flow (GUI: Run)\n\nOptions:\n  --var <name>=<value>      Set a flow variable initial value (typed by declaration; repeatable)\n  --from-node <node>        Start from this node, skipping earlier steps (node id or label)\n  --only-node <node>        Run only this node, do not continue downstream\n  --disable <list>          Disable nodes for this run (comma-separated ids or labels)\n  --breakpoint <list>       Break on these nodes; requires --interactive\n  --step                    Step mode: confirm every node before execution; requires --interactive\n                            At the prompt: Enter=next, c=continue automatically, q=stop\n  --json                    Print one result JSON line on stdout; logs/prompts go to stderr\n  --cwd <dir>               Working directory while the flow runs (also applies to the Python backend)\n  --log-file <file>         Append run logs to this file\n  --timeout <seconds>       Force-stop after N seconds (exit code 1)\n  --yes                     Auto-confirm confirm dialogs\n  --interactive             Enable terminal prompts for input/confirm/select/form/file-path dialogs\n\nExamples:\n  {program} run flow.rpa.json\n  {program} run flow.rpa.json --var city=Beijing --json\n  {program} run flow.rpa.json --from-node n2 --interactive\n  {program} run flow.rpa.json --breakpoint n2 --interactive\n  {program} run flow.rpa.json --step --interactive\n\nExit codes: 0 success; 1 flow failure/timeout/manual stop; 2 argument or flow-file error.\n"),
+        "run" | "运行" => format!("run <flow-file> [options] — Run a flow (GUI: Run)\n\nOptions:\n  --var <name>=<value>      Set a flow variable initial value (typed by declaration; repeatable)\n  --from-node <node>        Start from this node, skipping earlier steps (node id or label)\n  --only-node <node>        Run only this node, do not continue downstream\n  --disable <list>          Disable nodes for this run (comma-separated ids or labels)\n  --breakpoint <list>       Break on these nodes; requires --interactive\n  --step                    Step mode: confirm every node before execution; requires --interactive\n                            At the prompt: Enter=next, c=continue automatically, q=stop\n  --json                    Print one result JSON line on stdout; logs/prompts go to stderr\n  --cwd <dir>               Working directory while the flow runs (also applies to the Python backend)\n  --log-file <file>         Append run logs to this file\n  --timeout <seconds>       Force-stop after N seconds (exit code 1)\n  --yes                     Auto-confirm confirm dialogs\n  --interactive             Enable terminal prompts for input/confirm/select/form/file-path dialogs\n\nExamples:\n  {program} run flow.rpa.json\n  {program} run flow.rpa.json --var city=Beijing --json\n  {program} run flow.rpa.json --from-node n2 --interactive\n  {program} run flow.rpa.json --breakpoint n2 --interactive\n  {program} run flow.rpa.json --step --interactive\n\nExit codes: 0 success; 1 flow failure/timeout; 130 stopped by the user (q at a step/breakpoint prompt or Ctrl+C); 2 argument or flow-file error.\n"),
         "validate" | "校验" | "流程校验" => format!("validate <flow-file> [--json] — Validate a flow without executing it (GUI: flow validation)\n\nUses the same rules as the editor pre-run validation.\n\nExamples:\n  {program} validate flow.rpa.json\n  {program} validate flow.rpa.json --json\n\nExit codes: 0 valid (warnings allowed); 1 validation problems; 2 argument or flow-file error.\n"),
         "new" | "新建" | "新建流程" => format!("new <flow-file> [options] — Create a new flow file (GUI: New flow)\n\nOptions:\n  --name <name>          Flow name (defaults to the file stem)\n  --force                Overwrite an existing file\n  --json                 Print the result as JSON\n\nExample:\n  {program} new demo.rpa.json --name Demo\n\nExit codes: 0 success; 1 file exists/write failed; 2 argument error.\n"),
         "info" | "查看流程" | "show-flow" | "流程信息" => format!("info <flow-file> [--json] — Show flow structure and steps\n\nOutput: name/file/id/description, node/edge/variable/element counts, and a step list.\n\nExamples:\n  {program} info flow.rpa.json\n  {program} info flow.rpa.json --json\n\nExit codes: 0 success; 2 argument or flow-file error.\n"),
@@ -814,9 +814,10 @@ Command details:
   {program} help <command>       Same as above
 
 Exit codes:
-  0  Success
-  1  Flow failure/timeout, validation problems, or operation failure
-  2  Argument or flow-file error
+  0    Success
+  1    Flow failure/timeout, validation problems, or operation failure
+  130  Stopped by the user (q at a step/breakpoint prompt or Ctrl+C)
+  2    Argument or flow-file error
 
 Examples:
   {program} run flow.rpa.json --var city=Beijing --json
@@ -1198,7 +1199,8 @@ mod tests {
         assert!(text.contains("--var") && text.contains("--json") && text.contains("--log-file"));
         assert!(text.contains("--yes") && text.contains("--interactive"));
         assert!(text.contains("run") && text.contains("validate") && text.contains("export-exe"));
-        assert!(text.contains("0  Success") && text.contains("2  Argument or flow-file error"));
+        assert!(text.contains("0    Success") && text.contains("130  Stopped by the user") && text.contains("2    Argument or flow-file error"));
+        assert!(command_help("run", "dicta").contains("130 stopped by the user"));
         assert!(text.contains("--run-robot"));
     }
 }

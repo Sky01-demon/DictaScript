@@ -92,7 +92,7 @@ dicta help
 - `--json`：stdout 只打一行结果 JSON（运行 `{ok,error,variables,durationMs}`；校验 `{ok,error,errors,warnings,durationMs}`；其它命令 `{ok,error,result,durationMs}`），日志/提示/终端交互一律走 stderr。
 - `--cwd <dir>` 同时作用于 Python 后端相对路径；`--log-file <file>` 追加写日志；`--timeout <seconds>` 超时强制终止。
 - 交互类组件（输入/确认/选择/表单/文件路径）：默认无界面按「取消/跳过」并告警；`--interactive` 时全部在终端 stdin 提示（不弹窗口，支持管道喂输入，密码在真实控制台关闭回显）；`--yes` 自动确认确认框。
-- 退出码：`0` 成功；`1` 运行失败/超时/校验有问题/操作失败；`2` 命令行参数或流程文件错误。
+- 退出码：`0` 成功；`1` 运行失败/超时/校验有问题/操作失败；`130` 用户主动停止（断点/单步提示按 `q` 或 Ctrl+C，与机器人模式一致）；`2` 命令行参数或流程文件错误。
 - 画布/清单拖拽、组件拾取/重拾、主题与窗口按钮属于纯界面交互；CLI 对应的是文件级操作（新建/查看/导出/变量/元素/节点）与终端交互。
 - 撤销历史保存在流程文件旁的 `<flow>.history.json`（如 `demo.rpa.history.json`），删掉它或 `history clear` 即清空；不需要历史时可直接删除该文件。
 - 旧参数 `--run-robot <file>` / `--robot <file>` 保持兼容。

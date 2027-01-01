@@ -280,8 +280,10 @@ export async function runCliFlow(api: CliApi): Promise<void> {
   } catch (err: any) {
     error = String(err?.message || err);
   }
+  // 用户主动停止（断点/单步提示按 q）与上游 robot/GUI 的 cancelled 约定一致：退出码 130，不是失败也不是成功
+  let cancelled = false;
   try {
-    if (!error && engine.wasStopped()) error = '流程已停止';
+    if (!error && engine.wasStopped()) cancelled = true;
   } catch {
     /* 忽略 */
   }
@@ -292,7 +294,14 @@ export async function runCliFlow(api: CliApi): Promise<void> {
   } catch {
     /* 忽略取变量失败 */
   }
-  await finish(!error, error || '运行成功', safeVariables(runtimeVars));
+  await finish(
+    !error && !cancelled,
+    error || (cancelled ? 'Run stopped by user' : '运行成功'),
+    safeVariables(runtimeVars),
+    undefined,
+    undefined,
+    cancelled ? 130 : undefined,
+  );
 }
 
 export async function validateCliFlow(api: CliApi): Promise<void> {

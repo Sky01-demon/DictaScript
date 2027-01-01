@@ -77,7 +77,7 @@ Mapping to GUI features:
 - `browser` (browser): start edge/chrome/built-in Chromium (`start`), picker browser (`pick`), diagnose (`diagnose`/`status`).
 - `record` (record): record global desktop input (duration or Enter to stop) and write a runnable flow file.
 - `voice`: launch the bundled voice assistant.
-- Exit codes: `0` success; `1` flow failure/timeout, validation problems, or operation failure; `2` command-line or flow-file error.
+- Exit codes: `0` success; `1` flow failure/timeout, validation problems, or operation failure; `130` stopped by the user (q at a step/breakpoint prompt or Ctrl+C, same as robot mode); `2` command-line or flow-file error.
 - Legacy `--run-robot <file>` / `--robot <file>` flags remain supported. Canvas/list drag editing, element picking/re-picking, themes and window buttons are inherently visual GUI interactions; the CLI equivalents are file-level operations and terminal interaction.
 
 ## Automation platform
