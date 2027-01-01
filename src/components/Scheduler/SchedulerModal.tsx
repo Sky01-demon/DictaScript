@@ -48,6 +48,12 @@ const runSeconds = (r: ScheduleRunRecord) => {
   if (Number.isNaN(end) || Number.isNaN(start)) return '';
   return `${Math.max(0, Math.round((end - start) / 1000))}s`;
 };
+const errorText = (err: any, fallback = '未知错误'): string => {
+  const msg = err && typeof err.message === 'string' ? err.message.trim() : '';
+  if (msg) return msg;
+  const code = err && typeof err.code === 'string' ? err.code.trim() : '';
+  return code || fallback;
+};
 
 interface SchedulerModalProps {
   open: boolean;
@@ -140,22 +146,43 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
     };
     try {
       if (editing.id) {
-        await api.update(editing.id, payload);
+        const updated = await api.update(editing.id, payload);
+        if (!updated) {
+          message.error('保存失败: 任务不存在或已被删除');
+          await refresh();
+          return;
+        }
         message.success('定时任务已更新');
       } else {
-        await api.create(payload);
+        const created = await api.create(payload);
+        if (!created) {
+          message.error('保存失败: 任务创建未返回结果');
+          await refresh();
+          return;
+        }
         message.success('定时任务已创建');
       }
       setEditing(null);
-      refresh();
+      await refresh();
     } catch (err: any) {
-      message.error(`保存失败: ${err.message}`);
+      message.error(`保存失败: ${errorText(err)}`);
+      await refresh();
     }
   };
 
   const handleToggle = async (id: string, enabled: boolean) => {
-    await api.toggle(id, enabled);
-    refresh();
+    try {
+      const updated = await api.toggle(id, enabled);
+      if (!updated) {
+        message.error('切换失败: 任务不存在或已被删除');
+        await refresh();
+        return;
+      }
+      await refresh();
+    } catch (err: any) {
+      message.error(`切换失败: ${errorText(err)}`);
+      await refresh();
+    }
   };
 
   const handleRunNow = async (id: string) => {
@@ -166,9 +193,19 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
   };
 
   const handleDelete = async (id: string) => {
-    await api.remove(id);
-    message.success('已删除（连运行日志一起清掉了）');
-    refresh();
+    try {
+      const res = await api.remove(id);
+      if (!res?.success) {
+        message.error(`删除失败: ${res?.error || '任务不存在或已被删除'}`);
+        await refresh();
+        return;
+      }
+      message.success('已删除（连运行日志一起清掉了）');
+      await refresh();
+    } catch (err: any) {
+      message.error(`删除失败: ${errorText(err)}`);
+      await refresh();
+    }
   };
 
   // ==================== 运行日志 ====================

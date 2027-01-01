@@ -16,8 +16,10 @@ import os
 import random
 import re
 import shutil
+import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
@@ -319,25 +321,33 @@ class Scheduler:
                     pass
 
     def persist(self) -> None:
-        """严格落盘：失败清理临时文件并抛出脱敏 SchedulerError（不泄露本机路径）。"""
-        tmp = self.store_file + ".tmp"
+        """严格落盘：同目录唯一临时文件写完后替换；失败仅清理本次文件。"""
+        tmp = None
+        fd = None
         try:
-            parent = os.path.dirname(self.store_file)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as fh:
+            parent = os.path.dirname(os.path.abspath(self.store_file))
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".schedules-", suffix=".tmp", dir=parent)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fd = None
                 json.dump(self.tasks, fh, ensure_ascii=False, indent=2)
             os.replace(tmp, self.store_file)
+            tmp = None
             self._load_failed = False
         except Exception as exc:
-            try:
-                if os.path.exists(tmp):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except Exception:
+                    pass
+            if tmp is not None:
+                try:
                     os.remove(tmp)
-            except Exception:
-                pass
+                except Exception:
+                    pass
             raise SchedulerError(
                 "scheduler_persist_failed",
-                "定时任务保存失败，请检查磁盘空间或数据目录权限后重试；当前内存和已保存的任务保持不变。",
+                "定时任务保存失败，请检查磁盘空间或数据目录权限后重试；原任务设置仍然有效。",
             ) from exc
 
     def _persist_best_effort(self) -> bool:
@@ -353,6 +363,16 @@ class Scheduler:
 
     def _restore_crud_state(self, snapshot) -> None:
         self.tasks, self.next_fire, self.retry_due = snapshot
+
+    @contextmanager
+    def _crud_transaction(self):
+        """调用方持有 self.lock；块内异常时恢复任务、下次运行和重试状态。"""
+        snapshot = self._snapshot_crud_state()
+        try:
+            yield
+        except BaseException:
+            self._restore_crud_state(snapshot)
+            raise
 
     # ---------- 事件 ----------
     def _emit(self, etype: str, data: Any) -> None:
@@ -382,8 +402,7 @@ class Scheduler:
     def create(self, task: Optional[dict] = None) -> dict:
         payload = copy.deepcopy(task or {})
         with self.lock:
-            snapshot = self._snapshot_crud_state()
-            try:
+            with self._crud_transaction():
                 full = dict(payload)
                 full["id"] = f"sched_{int(time.time() * 1000)}_{random.randint(0, 9999)}"
                 full["createdAt"] = iso_now()
@@ -393,9 +412,6 @@ class Scheduler:
                 if full.get("enabled"):
                     self._schedule_one(full)
                 self.persist()
-            except Exception:
-                self._restore_crud_state(snapshot)
-                raise
             self._emit_updated()
             return copy.deepcopy(full)
 
@@ -404,8 +420,7 @@ class Scheduler:
             task = self._find(task_id)
             if task is None:
                 return None
-            snapshot = self._snapshot_crud_state()
-            try:
+            with self._crud_transaction():
                 task.update(copy.deepcopy(patch or {}))
                 task["id"] = task_id
                 self.next_fire.pop(str(task_id), None)
@@ -413,9 +428,6 @@ class Scheduler:
                 if task.get("enabled"):
                     self._schedule_one(task)
                 self.persist()
-            except Exception:
-                self._restore_crud_state(snapshot)
-                raise
             self._emit_updated()
             return copy.deepcopy(task)
 
@@ -428,15 +440,11 @@ class Scheduler:
                 directory = self._task_dir(task_id)
             except ValueError:
                 return {"success": False, "error": "非法的任务标识，未删除任何文件"}
-            snapshot = self._snapshot_crud_state()
-            try:
+            with self._crud_transaction():
                 self.next_fire.pop(str(task_id), None)
                 self.retry_due.pop(str(task_id), None)
                 self.tasks = [t for t in self.tasks if str(t.get("id")) != str(task_id)]
                 self.persist()
-            except Exception:
-                self._restore_crud_state(snapshot)
-                raise
             # 保存成功后才清理日志目录；保存失败时任务和日志都保持原样。
             try:
                 shutil.rmtree(directory, ignore_errors=True)
@@ -450,8 +458,7 @@ class Scheduler:
             task = self._find(task_id)
             if task is None:
                 return None
-            snapshot = self._snapshot_crud_state()
-            try:
+            with self._crud_transaction():
                 task["enabled"] = bool(enabled)
                 self.next_fire.pop(str(task_id), None)
                 if not task["enabled"]:
@@ -459,9 +466,6 @@ class Scheduler:
                 else:
                     self._schedule_one(task)
                 self.persist()
-            except Exception:
-                self._restore_crud_state(snapshot)
-                raise
             self._emit_updated()
             return copy.deepcopy(task)
 
