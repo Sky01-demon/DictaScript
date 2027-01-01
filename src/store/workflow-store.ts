@@ -4,8 +4,8 @@ import { WorkflowData, Variable, RpaElement } from '../types';
 import { generateId } from '../utils/id-generator';
 import {
   anchorBefore, buildFlowTree, cloneClipboard, duplicateStep as duplicateStepIn, freeSpotNear,
-  insertStep as insertStepIn, moveStep as moveStepIn, pasteStep as pasteStepIn, removeStep as removeStepIn,
-  removeSteps as removeStepsIn, subtreeIdsOf, type StepTarget,
+  insertStep as insertStepIn, isProtectedStartNode, moveStep as moveStepIn, pasteStep as pasteStepIn,
+  removeStep as removeStepIn, removeSteps as removeStepsIn, subtreeIdsOf, type StepTarget,
 } from '../utils/flow-tree';
 
 /** 撤销栈快照：普通编辑只存节点/连线；AI 应用到画布时额外存变量/元素/流程元信息，Ctrl+Z 时一起恢复。 */
@@ -204,8 +204,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   removeNode: (nodeId) => {
-    if (nodeId === 'start') return; // Can't remove start node
     const { nodes, edges } = get();
+    const target = nodes.find(n => n.id === nodeId);
+    if (!target || isProtectedStartNode(target)) return;
     get().pushHistory();
     set({
       nodes: nodes.filter(n => n.id !== nodeId),
@@ -215,9 +216,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   removeNodes: (nodeIds) => {
-    const ids = new Set((nodeIds || []).filter(id => id && id !== 'start'));
-    if (ids.size === 0) return 0;
     const { nodes, edges, selectedNodeId } = get();
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+    const ids = new Set((nodeIds || []).filter(id => {
+      const node = nodeById.get(id);
+      return !!node && !isProtectedStartNode(node);
+    }));
+    if (ids.size === 0) return 0;
     const removed = nodes.filter(n => ids.has(n.id)).length;
     if (removed === 0) return 0;
     const keepPrimary = selectedNodeId && !ids.has(selectedNodeId) && nodes.some(n => n.id === selectedNodeId)
@@ -258,14 +263,15 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   setNodeDisabled: (nodeId, disabled) => {
-    if (nodeId === 'start') return;
+    const target = get().nodes.find(n => n.id === nodeId);
+    if (!target || isProtectedStartNode(target)) return;
     get().pushHistory();
     get().updateNodeData(nodeId, { disabled });
   },
 
   toggleNodeDisabled: (nodeId) => {
     const node = get().nodes.find(n => n.id === nodeId);
-    if (!node || nodeId === 'start') return;
+    if (!node || isProtectedStartNode(node)) return;
     get().setNodeDisabled(nodeId, !isDisabled(node));
   },
 
@@ -276,7 +282,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       ? new Set(nodeIds)
       : new Set(markedIds.length > 0 ? markedIds : (selectedNodeId ? [selectedNodeId] : []));
     // 快照当前应选中的节点：显式列表优先，其次画布框选标记，最后兼容旧的 selectedNodeId。
-    const picked = nodes.filter(n => ids.has(n.id) && (n.data as any)?.activityType !== 'start');
+    const picked = nodes.filter(n => ids.has(n.id) && !isProtectedStartNode(n));
     if (picked.length === 0) return 0;
     const pickedIds = new Set(picked.map(n => n.id));
     // 只保留「两端都在选中集合内」的连线，避免复制出来的节点仍连着原来的上游
@@ -304,7 +310,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   duplicateNode: (nodeId) => {
     const node = get().nodes.find(n => n.id === nodeId);
-    if (!node || (node.data as any)?.activityType === 'start') return null;
+    if (!node || isProtectedStartNode(node)) return null;
     get().pushHistory();
     const newId = generateId();
     const newNode: Node = {
@@ -341,14 +347,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   toggleNodeSelection: (nodeId) => {
-    if (nodeId === 'start') return;
     const { nodes, selectedNodeId } = get();
-    if (!nodes.some(n => n.id === nodeId)) return;
+    const target = nodes.find(n => n.id === nodeId);
+    if (!target || isProtectedStartNode(target)) return;
     // 以节点选中标记为准（兼容画布框选），再把主选中节点也算进来。
-    const selected = new Set(nodes.filter(n => n.selected && n.id !== 'start').map(n => n.id));
-    if (selectedNodeId && selectedNodeId !== 'start' && nodes.some(n => n.id === selectedNodeId)) {
-      selected.add(selectedNodeId);
-    }
+    const selected = new Set(nodes.filter(n => n.selected && !isProtectedStartNode(n)).map(n => n.id));
+    const primary = selectedNodeId ? nodes.find(n => n.id === selectedNodeId) : undefined;
+    if (primary && !isProtectedStartNode(primary)) selected.add(primary.id);
     if (selected.has(nodeId)) selected.delete(nodeId);
     else selected.add(nodeId);
     const ids = [...selected];
@@ -426,6 +431,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   copyStep: (nodeId) => {
     const { nodes, edges } = get();
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node || isProtectedStartNode(node)) return 0;
     const ids = subtreeIdsOf(buildFlowTree(nodes, edges), nodeId);
     return get().copyNodes([...ids]);
   },
@@ -506,7 +513,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     const prev = history[historyIndex];
     const currentSelected = get().selectedNodeId;
-    const restoredSelected = prev.nodes.filter(n => n.selected && n.id !== 'start');
+    const restoredSelected = prev.nodes.filter(n => n.selected && !isProtectedStartNode(n));
     let nextSelected = currentSelected && prev.nodes.some(n => n.id === currentSelected) ? currentSelected : null;
     // 批量删除后撤销时 selectedNodeId 为空，但快照里的多选标记要原样保留；
     // 只恢复出一个步骤时补回主选中，避免属性面板/复制按钮误以为没有选中。
@@ -535,7 +542,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     const next = redoStack[redoStack.length - 1];
     const currentSelected = get().selectedNodeId;
-    const restoredSelected = next.nodes.filter(n => n.selected && n.id !== 'start');
+    const restoredSelected = next.nodes.filter(n => n.selected && !isProtectedStartNode(n));
     let nextSelected = currentSelected && next.nodes.some(n => n.id === currentSelected) ? currentSelected : null;
     if (!nextSelected && restoredSelected.length === 1) nextSelected = restoredSelected[0].id;
     set({

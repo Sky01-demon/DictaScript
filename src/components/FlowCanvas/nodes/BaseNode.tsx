@@ -5,7 +5,7 @@ import type { MenuProps } from 'antd';
 import { getActivityByType } from '../../../activities';
 import { useUIStore } from '../../../store/ui-store';
 import { useWorkflowStore } from '../../../store/workflow-store';
-import { outletsOf } from '../../../utils/flow-tree';
+import { isProtectedStartNode, outletsOf } from '../../../utils/flow-tree';
 import { summarizeStep } from '../../../utils/step-summary';
 import { runFlow } from '../../Runner/run-flow';
 
@@ -27,7 +27,6 @@ const BaseNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const runResults = useUIStore(s => s.runResults);
   const selectNode = useWorkflowStore(s => s.selectNode);
   const removeNode = useWorkflowStore(s => s.removeNode);
-  const pushHistory = useWorkflowStore(s => s.pushHistory);
   const toggleNodeDisabled = useWorkflowStore(s => s.toggleNodeDisabled);
   const duplicateNode = useWorkflowStore(s => s.duplicateNode);
   const copyNodes = useWorkflowStore(s => s.copyNodes);
@@ -37,6 +36,7 @@ const BaseNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const color = activity?.color || '#8c9bb3';
   const icon = activity?.icon || '⚙️';
   const isRunning = currentRunningNodeId === id;
+  const protectedStart = isProtectedStartNode({ id, data } as any);
   const hasBreakpoint = breakpoints.has(id);
   const lastResult = runResults.find(r => r.nodeId === id);
   const outlets = outletsOf(activityType);
@@ -70,18 +70,19 @@ const BaseNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     { key: 'run-from', label: '从此处运行' },
     { key: 'run-only', label: '仅运行此节点' },
     { type: 'divider' },
-    { key: 'copy', label: '复制节点', extra: <span className="rpa-kbd">Ctrl+C</span> },
-    { key: 'dup', label: '创建副本', extra: <span className="rpa-kbd">Ctrl+D</span> },
+    { key: 'copy', label: '复制节点', disabled: protectedStart, extra: <span className="rpa-kbd">Ctrl+C</span> },
+    { key: 'dup', label: '创建副本', disabled: protectedStart, extra: <span className="rpa-kbd">Ctrl+D</span> },
     {
       key: 'disable',
       label: disabled ? '启用节点' : '禁用节点（运行跳过）',
+      disabled: protectedStart,
     },
     {
       key: 'bp',
       label: hasBreakpoint ? '移除断点' : '添加断点',
     },
     { type: 'divider' },
-    { key: 'remove', label: '删除节点', danger: true, extra: <span className="rpa-kbd">Del</span> },
+    { key: 'remove', label: '删除节点', danger: true, disabled: protectedStart, extra: <span className="rpa-kbd">Del</span> },
   ];
 
   const onMenu: MenuProps['onClick'] = ({ key }) => {
@@ -92,7 +93,7 @@ const BaseNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     else if (key === 'dup') duplicateNode(id);
     else if (key === 'disable') toggleNodeDisabled(id);
     else if (key === 'bp') toggleBreakpoint(id);
-    else if (key === 'remove') { pushHistory(); removeNode(id); selectNode(null); }
+    else if (key === 'remove') { removeNode(id); selectNode(null); }
   };
 
   return (

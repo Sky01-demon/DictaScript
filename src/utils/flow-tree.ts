@@ -60,6 +60,14 @@ export const activityTypeOf = (node: Node | undefined | null): string =>
 
 export const isStartNode = (node: Node | undefined | null): boolean => activityTypeOf(node) === 'start';
 
+/**
+ * 开始节点保护（仅供删除/禁用/复制等编辑入口使用）：
+ * 导入的流程按 activityType:'start' 识别；旧的或手工构造的节点按 id:'start' 兜底。
+ * 注意不要用它替代 isStartNode 去改树遍历/引擎的起始节点语义。
+ */
+export const isProtectedStartNode = (node: Node | undefined | null): boolean =>
+  !!node && (isStartNode(node) || node.id === 'start');
+
 export const isContainerNode = (node: Node | undefined | null): boolean =>
   !!CONTAINER_BLOCKS[activityTypeOf(node)];
 
@@ -566,7 +574,7 @@ export function removeStep(nodes: Node[], edges: Edge[], nodeId: string): FlowEd
   const base = canonicalizeEdges(nodes, edges).edges;
   const tree = buildFlowTree(nodes, base);
   const target = nodes.find(n => n.id === nodeId);
-  if (!target || isStartNode(target) || !locateStep(tree, nodeId)) return { nodes, edges, ok: false, removed: 0 };
+  if (!target || isProtectedStartNode(target) || !locateStep(tree, nodeId)) return { nodes, edges, ok: false, removed: 0 };
   const gone = subtreeIdsOf(tree, nodeId);
   const detached = detachStep(nodes, base, tree, nodeId);
   let next = detached ? detached.edges : base;
@@ -586,7 +594,11 @@ export function removeStep(nodes: Node[], edges: Edge[], nodeId: string): FlowEd
  * 同时选中容器和它里面的步骤时只按容器删一次；整批只返回一份结果，由调用方统一记一次撤销。
  */
 export function removeSteps(nodes: Node[], edges: Edge[], nodeIds: string[]): FlowEdit & { removed: number } {
-  const wanted = new Set((nodeIds || []).filter(id => id && id !== 'start'));
+  const nodeById = new Map(nodes.map(n => [n.id, n]));
+  const wanted = new Set((nodeIds || []).filter(id => {
+    const node = nodeById.get(id);
+    return !!node && !isProtectedStartNode(node);
+  }));
   if (wanted.size === 0) return { nodes, edges, ok: false, removed: 0 };
   let nextNodes = nodes;
   let nextEdges = edges;
@@ -691,7 +703,7 @@ export function duplicateStep(nodes: Node[], edges: Edge[], nodeId: string): Flo
   const base = canonicalizeEdges(nodes, edges).edges;
   const tree = buildFlowTree(nodes, base);
   const loc = locateStep(tree, nodeId);
-  if (!loc || isStartNode(loc.block.steps[loc.index].node)) return { nodes, edges, ok: false, id: null };
+  if (!loc || isProtectedStartNode(loc.block.steps[loc.index].node)) return { nodes, edges, ok: false, id: null };
   const ids = subtreeIdsOf(tree, nodeId);
   const clip: ClipboardData = {
     nodes: nodes.filter(n => ids.has(n.id)).map(n => ({ ...n })),
