@@ -405,21 +405,42 @@ fn robot_export(opts: ExportOpts) -> Result<RobotExportResult, String> {
     })
 }
 
-/// 在资源管理器里定位/打开导出目录（同旧版 robot.reveal）。
+/// 各平台「在文件管理器里定位」的命令；只构造不启动，便于测试。
+fn reveal_command(p: &Path) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        let mut cmd = std::process::Command::new("explorer");
+        if p.is_file() {
+            cmd.arg(format!("/select,{}", p.display()));
+        } else {
+            cmd.arg(p);
+        }
+        cmd
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // 一律用 -R 在访达中选中：直接 `open` 一个 .app 目录会把它启动起来。
+        let mut cmd = std::process::Command::new("/usr/bin/open");
+        cmd.arg("-R").arg(p);
+        cmd
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(dir);
+        cmd
+    }
+}
+
+/// 在资源管理器 / 访达里定位导出目录（同旧版 robot.reveal）；没能启动时返回 false。
 #[tauri::command]
 fn reveal_path(opts: RevealOpts) -> Result<bool, String> {
     let p = PathBuf::from(opts.target.trim());
     if p.as_os_str().is_empty() || !p.exists() {
         return Ok(false);
     }
-    let mut cmd = std::process::Command::new("explorer");
-    if p.is_file() {
-        cmd.arg(format!("/select,{}", p.display()));
-    } else {
-        cmd.arg(&p);
-    }
-    let _ = cmd.spawn();
-    Ok(true)
+    Ok(reveal_command(&p).spawn().is_ok())
 }
 
 // ==================== 时间工具（robot.log 用 UTC ISO 时间戳，避免引入 chrono） ====================
@@ -515,4 +536,27 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (&app, event);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reveal_selects_in_finder_and_never_launches_bundles() {
+        // 目录（.app 也是目录）同样必须带 -R；这里只检查命令，不启动进程。
+        let dir = std::env::temp_dir();
+        let cmd = reveal_command(&dir);
+        assert_eq!(cmd.get_program(), "/usr/bin/open");
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, [std::ffi::OsStr::new("-R"), dir.as_os_str()]);
+    }
+
+    #[test]
+    fn reveal_reports_missing_target() {
+        let reveal = |target: &str| reveal_path(RevealOpts { target: target.to_string() });
+        assert_eq!(reveal("  "), Ok(false));
+        assert_eq!(reveal("/definitely/not/here/dictascript"), Ok(false));
+    }
 }
