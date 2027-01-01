@@ -4,15 +4,19 @@
  *
  * 用法：node scripts/tauri-test.mjs
  * 可选：node scripts/tauri-test.mjs --ui  （顺便构建 Tauri 工作台前端并做类型检查）
+ *
+ * 注意：会操作真实桌面（移动鼠标、输入按键、读写剪贴板）。macOS 上只跑不碰桌面的测试：
+ *   python -m unittest discover -s src-python/tests -p test_macos_headless.py
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { venvPython } from './lib/python-venv.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const withUi = process.argv.includes('--ui');
-const vpy = path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
+const vpy = venvPython(repo);
 
 function run(cmd, args, opts = {}) {
   console.log(`\n[tauri-test] $ ${cmd} ${args.join(' ')}`);

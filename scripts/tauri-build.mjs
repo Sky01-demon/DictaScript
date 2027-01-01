@@ -24,6 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assembleMacApp, assertRuntimeStarts, nuitkaPlatformArgs } from './lib/macos-bundle.mjs';
+import { venvPython } from './lib/python-venv.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -54,12 +55,6 @@ function which(cmd) {
 function resolveCargo() {
   if (isWin) return path.join(cargoHome, 'bin', 'cargo.exe');
   return which('cargo') || path.join(os.homedir(), '.cargo', 'bin', 'cargo');
-}
-
-function resolvePythonVenv() {
-  if (process.env.RPA_TAURI_PYTHON) return process.env.RPA_TAURI_PYTHON;
-  if (isWin) return path.join(repo, 'src-python', '.venv', 'Scripts', 'python.exe');
-  return path.join(repo, 'src-python', '.venv', 'bin', 'python');
 }
 
 function resolveSitePackages() {
@@ -110,7 +105,7 @@ if (isWin) {
       `请先安装 Rust（https://rustup.rs），或把 cargo 放到 PATH。`,
   );
 }
-const pyVenv = resolvePythonVenv();
+const pyVenv = process.env.RPA_TAURI_PYTHON || venvPython(repo);
 if (!fs.existsSync(pyVenv)) {
   const hint = isWin
     ? '请先创建：python -m venv src-python\\.venv 并安装 src-python\\pyproject.toml 中的 Python 后端依赖。'
