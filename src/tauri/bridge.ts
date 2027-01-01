@@ -11,6 +11,7 @@
  */
 import { isTauriRuntime } from '../utils/runtime';
 import { prepareDesktopDrag } from '../utils/desktop-drag';
+import { terminalConfirm, terminalMessage, terminalPath } from '../cli/dialogs';
 
 let installed = false;
 let seq = 0;
@@ -142,6 +143,54 @@ export function installTauriBridge(): void {
     return info;
   };
 
+  // CLI 运行模式（DictaScript.exe run/validate / dicta）：Rust 壳在启动参数里解析好的流程与变量；
+  // 编辑器/机器人模式下 cli_info 返回 null。结果缓存复用，App 判定模式与 CliRunner 取信息只查一次。
+  let cliInfoPromise: Promise<any | null> | null = null;
+  let cliInfoResolved: any | null | undefined;
+  const getCliInfo = (): Promise<any | null> => {
+    if (!cliInfoPromise) {
+      cliInfoPromise = (async () => {
+        try {
+          const info = (await native('cli_info')) || null;
+          cliInfoResolved = info;
+          return info;
+        } catch {
+          cliInfoResolved = null;
+          return null;
+        }
+      })();
+    }
+    return cliInfoPromise;
+  };
+  // CLI 输出统一串行队列：日志、终端提示、终端说明文字按调用顺序依次送到 Rust，
+  // 避免异步 invoke 让提示跑到前一行日志前面。
+  let cliOutChain: Promise<any> = Promise.resolve();
+  const cliQueue = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = cliOutChain.then(fn, fn);
+    cliOutChain = next.then(() => undefined, () => undefined);
+    return next;
+  };
+  const cliLog = (level: string, message: string) => {
+    void cliQueue(() => native('cli_log', { opts: { level: String(level ?? 'info'), message: String(message ?? '') } })).catch(() => {});
+  };
+  /** CLI 模式：--交互 时在终端里提示；默认（非交互）按取消/跳过处理；编辑器/机器人走原生对话框 */
+  const cliDialogPolicy = async (): Promise<'normal' | 'terminal' | 'skip'> => {
+    const info = cliInfoResolved !== undefined ? cliInfoResolved : await getCliInfo();
+    if (!info) return 'normal';
+    return info.interactive ? 'terminal' : 'skip';
+  };
+  const cliPromptIo = () => ({
+    prompt: async (text: string, opts?: { secret?: boolean }) => {
+      const value = await cliQueue(() =>
+        native('cli_prompt', { opts: { prompt: String(text ?? ''), secret: !!opts?.secret } }),
+      );
+      return String(value ?? '');
+    },
+    print: (text: string) => {
+      void cliQueue(() => native('cli_print', { opts: { text: String(text ?? '') } })).catch(() => {});
+    },
+  });
+
   const browser: any = {
     open: (url: string, kind?: string, opts?: any) => py('browser.open', {
       url,
@@ -223,16 +272,82 @@ export function installTauriBridge(): void {
     close: () => native('app_close'),
     restore: () => native('app_restore'),
 
-    // 对话框
-    openFile: () => py('dialog.openFile', {}),
-    saveFile: (defaultName?: string) => py('dialog.saveFile', { defaultName: defaultName || 'workflow.json' }),
-    showMessage: (opts: any) => py('dialog.message', { type: opts?.type || 'info', title: opts?.title || '提示', message: opts?.message || '' }),
+    // 对话框：编辑器/机器人走原生系统对话框；CLI 默认无界面不弹窗（按取消/跳过并记录警告）；
+    // CLI --交互 时改在终端里提示（不弹窗）；--yes 自动确认确认框
+    openFile: async () => {
+      const policy = await cliDialogPolicy();
+      if (policy === 'skip') {
+        cliLog('warn', 'CLI 非交互模式：打开文件对话框已按「取消」处理');
+        return { canceled: true, paths: [], filePaths: [] };
+      }
+      if (policy === 'terminal') {
+        const r = await terminalPath(cliPromptIo(), { title: '打开文件', mode: 'openFile' });
+        return { canceled: r.canceled, paths: r.paths, filePaths: r.paths };
+      }
+      return py('dialog.openFile', {});
+    },
+    saveFile: async (defaultName?: string) => {
+      const policy = await cliDialogPolicy();
+      if (policy === 'skip') {
+        cliLog('warn', 'CLI 非交互模式：保存文件对话框已按「取消」处理');
+        return { canceled: true, paths: [], path: '', filePath: '' };
+      }
+      if (policy === 'terminal') {
+        const r = await terminalPath(cliPromptIo(), { title: '保存文件', mode: 'saveFile', defaultPath: defaultName || '' });
+        return { canceled: r.canceled, paths: r.paths, path: r.path, filePath: r.path };
+      }
+      return py('dialog.saveFile', { defaultName: defaultName || 'workflow.json' });
+    },
+    showMessage: async (opts: any) => {
+      const policy = await cliDialogPolicy();
+      if (policy === 'skip') {
+        cliLog('info', `CLI 非交互模式：消息框内容：${opts?.message || ''}`);
+        return;
+      }
+      if (policy === 'terminal') {
+        await terminalMessage(cliPromptIo(), { title: opts?.title || '提示', message: opts?.message || '' });
+        return;
+      }
+      return py('dialog.message', { type: opts?.type || 'info', title: opts?.title || '提示', message: opts?.message || '' });
+    },
     // A confirm dialog is often used for "finish login/verification, then click OK".
     // The default 30s py-runtime timeout kills the dialog while the user is still
     // typing a password / scanning a QR code. 5 min is the plugin's max per-call
     // (10x the default 30s invoke timeout).
-    showConfirm: async (opts: any) => !!(await py('dialog.confirm', { title: opts?.title || '请确认', message: opts?.message || '' }, { timeoutMs: 300000 })),
-    selectPath: (opts: any) => py('dialog.selectPath', { mode: opts?.mode || 'openFile', title: opts?.title || '请选择', filters: opts?.filters || [], defaultPath: opts?.defaultPath || '' }),
+    showConfirm: async (opts: any) => {
+      const info = cliInfoResolved !== undefined ? cliInfoResolved : await getCliInfo();
+      if (info?.assumeYes) {
+        cliLog('info', `CLI --yes 自动确认：${opts?.message || opts?.title || ''}`);
+        return true;
+      }
+      const policy = await cliDialogPolicy();
+      if (policy === 'skip') {
+        cliLog('warn', `CLI 非交互模式：确认框已按「取消」处理；内容：${opts?.message || ''}`);
+        return false;
+      }
+      if (policy === 'terminal') {
+        const r = await terminalConfirm(cliPromptIo(), { title: opts?.title || '请确认', message: opts?.message || '' });
+        if (r.canceled) cliLog('info', '终端输入已结束，确认框按「取消」处理');
+        return r.confirmed;
+      }
+      return !!(await py('dialog.confirm', { title: opts?.title || '请确认', message: opts?.message || '' }, { timeoutMs: 300000 }));
+    },
+    selectPath: async (opts: any) => {
+      const policy = await cliDialogPolicy();
+      if (policy === 'skip') {
+        cliLog('warn', 'CLI 非交互模式：路径选择对话框已按「取消」处理');
+        return { canceled: true, paths: [] };
+      }
+      if (policy === 'terminal') {
+        const r = await terminalPath(cliPromptIo(), {
+          title: opts?.title || '请选择',
+          mode: opts?.mode || 'openFile',
+          defaultPath: opts?.defaultPath || '',
+        });
+        return { canceled: r.canceled, paths: r.paths, path: r.path };
+      }
+      return py('dialog.selectPath', { mode: opts?.mode || 'openFile', title: opts?.title || '请选择', filters: opts?.filters || [], defaultPath: opts?.defaultPath || '' });
+    },
 
     // 文件读写 / 文件操作
     readFile: (filePath: string, encoding?: string) => py('fs.readFile', { path: filePath, encoding: encoding || 'utf-8' }),
@@ -467,7 +582,7 @@ export function installTauriBridge(): void {
       update: (id: string, patch: any) => py('scheduler.update', { id: String(id ?? ''), patch: patch || {} }, { timeoutMs: 30000 }),
       remove: (id: string) => py('scheduler.remove', { id: String(id ?? '') }, { timeoutMs: 30000 }),
       toggle: (id: string, enabled: boolean) => py('scheduler.toggle', { id: String(id ?? ''), enabled: !!enabled }, { timeoutMs: 30000 }),
-      runNow: (id: string) => py('scheduler.runNow', { id: String(id ?? '') }, { timeoutMs: 60000 }),
+      runNow: (id: string, attempt?: number) => py('scheduler.runNow', { id: String(id ?? ''), attempt: Number(attempt) || 1 }, { timeoutMs: 60000 }),
       logs: (id: string) => py('scheduler.logs', { id: String(id ?? '') }, { timeoutMs: 30000 }),
       readLog: (file: string) => py('scheduler.readLog', { file: String(file ?? '') }, { timeoutMs: 30000 }),
       clearLogs: (id: string) => py('scheduler.clearLogs', { id: String(id ?? '') }, { timeoutMs: 30000 }),
@@ -540,6 +655,32 @@ export function installTauriBridge(): void {
     runner: {
       mode: () => getRunnerMode(),
       info: () => getRunnerInfo(),
+    },
+    // CLI 无界面运行器（DictaScript.exe run/validate / dicta）：编辑器/机器人模式下 info() 返回 null
+    cli: {
+      info: () => getCliInfo(),
+      // --交互：终端内提示与输入（Rust cli_prompt / cli_print，不弹窗口）；与日志共用输出队列保持顺序
+      prompt: async (text: string, secret?: boolean) => {
+        const value = await cliQueue(() =>
+          native('cli_prompt', { opts: { prompt: String(text ?? ''), secret: !!secret } }),
+        );
+        return String(value ?? '');
+      },
+      print: (text: string) =>
+        cliQueue(() => native('cli_print', { opts: { text: String(text ?? '') } })).catch(() => {}),
+      log: (level: string, message: string) =>
+        cliQueue(() => native('cli_log', { opts: { level: String(level ?? 'info'), message: String(message ?? '') } })).catch(() => {}),
+      finished: (success: boolean, message?: string, variables?: Record<string, any> | null, errors?: string[] | null, warnings?: string[] | null, exitCode?: number | null) =>
+        cliQueue(() => native('cli_finished', {
+          opts: {
+            success: !!success,
+            message: String(message ?? ''),
+            variables: variables ?? null,
+            errors: errors ?? null,
+            warnings: warnings ?? null,
+            exitCode: exitCode ?? null,
+          },
+        })).catch(() => {}),
     },
     uia: {
       pickAtCursor: (delayMs = 3000) => py('uia.pickAtCursor', { delayMs }, { timeoutMs: Math.max(10000, Number(delayMs) + 10000) }),

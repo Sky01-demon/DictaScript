@@ -1,3 +1,6 @@
+mod cli;
+mod cli_args;
+
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -77,13 +80,13 @@ struct ExportOpts {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RobotExportResult {
-    ok: bool,
-    out_dir: String,
-    exe_path: String,
-    files: u64,
-    bytes: u64,
-    hardlinked: u64,
+pub(crate) struct RobotExportResult {
+    pub(crate) ok: bool,
+    pub(crate) out_dir: String,
+    pub(crate) exe_path: String,
+    pub(crate) files: u64,
+    pub(crate) bytes: u64,
+    pub(crate) hardlinked: u64,
 }
 
 #[derive(serde::Deserialize)]
@@ -102,6 +105,10 @@ fn exe_dir() -> PathBuf {
 /// 或 exe 同级目录下存在 robot.json（双击导出产物用，跑完保留窗口看结果）。
 fn robot_mode() -> Option<(PathBuf, bool)> {
     let args: Vec<String> = std::env::args().collect();
+    // 新 CLI 入口（run / help / version）优先，不被 exe 旁的 robot.json 抢走
+    if cli_args::is_cli_invocation(args.get(1).map(String::as_str)) {
+        return None;
+    }
     for flag in ["--run-robot", "--robot"] {
         if let Some(i) = args.iter().position(|a| a == flag) {
             let file = args.get(i + 1).cloned().unwrap_or_default();
@@ -116,7 +123,7 @@ fn robot_mode() -> Option<(PathBuf, bool)> {
 }
 
 /// 解析 robot.json（{format,name,workflow}）或直接的流程 JSON；返回 (标题, 流程)。
-fn normalize_robot(raw: &str, file: &Path) -> Result<(String, serde_json::Value), String> {
+pub(crate) fn normalize_robot(raw: &str, file: &Path) -> Result<(String, serde_json::Value), String> {
     let value: serde_json::Value =
         serde_json::from_str(raw).map_err(|e| format!("机器人文件解析失败：{e}"))?;
     if let Some(workflow) = value.get("workflow") {
@@ -338,6 +345,15 @@ fn copy_tree(
 /// 改名为 <名称>.exe。同盘用硬链接，通常瞬间完成；跨盘则完整复制。
 #[tauri::command]
 fn robot_export(opts: ExportOpts) -> Result<RobotExportResult, String> {
+    export_robot_to(&opts.name, &opts.workflow, opts.parent_dir.as_deref())
+}
+
+/// 导出实现（编辑器里的 robot_export 命令与 CLI 的 `export-robot` 共用）。
+pub(crate) fn export_robot_to(
+    raw_name: &str,
+    workflow: &serde_json::Value,
+    parent_dir: Option<&str>,
+) -> Result<RobotExportResult, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let app_dir = exe
         .parent()
@@ -350,8 +366,8 @@ fn robot_export(opts: ExportOpts) -> Result<RobotExportResult, String> {
     if !app_dir.join("runtime").join("runtime.exe").is_file() {
         return Err("当前不是 release 打包版程序，导出不了便携运行器（请用 release-tauri/DictaScript.exe 里的这个功能）".to_string());
     }
-    let name = safe_robot_name(&opts.name);
-    let parent = match opts.parent_dir.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    let name = safe_robot_name(raw_name);
+    let parent = match parent_dir.map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(p) => PathBuf::from(p),
         None => app_dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| app_dir.clone()),
     };
@@ -384,7 +400,7 @@ fn robot_export(opts: ExportOpts) -> Result<RobotExportResult, String> {
         "version": 1,
         "name": name,
         "exportedAt": iso_now(),
-        "workflow": opts.workflow,
+        "workflow": workflow,
     });
     let bundle_text = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
     fs::write(out_dir.join("robot.json"), &bundle_text).map_err(|e| format!("写入 robot.json 失败：{e}"))?;
@@ -457,7 +473,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-fn iso_now() -> String {
+pub(crate) fn iso_now() -> String {
     let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let secs = dur.as_secs();
     let millis = dur.subsec_millis();
@@ -478,33 +494,58 @@ fn iso_now() -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 命令行入口在启动 Tauri 之前处理：--help / --version / 用法或流程文件错误直接退出（不建 WebView2）；
+    // run 模式返回 true，随后以隐藏窗口 + 独立数据目录启动，由前端 CliRunner 执行流程。
+    let is_cli = cli::prepare();
     // debug 构建用 src-python 里的虚拟环境直接跑脚本（改 Python 立即生效）；
     // release 构建跑 `tauri-runtime build` 产出的 Nuitka 加固运行时（见 bundle.resources）。
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../src-python/main.py");
     let is_robot = robot_mode().is_some();
     let mut context = tauri::generate_context!();
-    // 机器人模式（导出 EXE / --run-robot）可能与编辑器同时运行。两者默认用同一个
+    // 机器人/CLI 模式（导出 EXE / --run-robot / run）可能与编辑器同时运行。默认都用同一个
     // WebView2 user data folder，第二个会因浏览器进程占用直接启动失败
-    // （HRESULT 0x8007139F）。给机器人模式单独的数据目录，就能和编辑器并行跑。
-    if is_robot {
+    // （HRESULT 0x8007139F）。给它们单独的数据目录，就能和编辑器并行跑。
+    if is_cli {
         // Tauri 只接受相对 dataDirectory：会解析到
-        // %LOCALAPPDATA%\<identifier>\<label>\<这个相对目录>，所以这里必须用相对路径；
+        // %LOCALAPPDATA%\<label>\<这个相对目录>，所以这里必须用相对路径；
         // 传绝对路径会被 Tauri 直接忽略并回退到和编辑器同一个默认目录。
+        let data_dir = PathBuf::from(format!("cli-webview2-{}", std::process::id()));
+        if let Some(window) = context.config_mut().app.windows.first_mut() {
+            window.visible = false;
+            window.skip_taskbar = true;
+            window.focus = false;
+            window.data_directory = Some(data_dir);
+        }
+        // 隐藏窗口下禁用 Chromium 后台节流：否则定时器/渲染可能被节流，等待/循环/画布类组件会走样
+        append_webview2_browser_args();
+    } else if is_robot {
         let data_dir = PathBuf::from(format!("robot-webview2-{}", std::process::id()));
         if let Some(window) = context.config_mut().app.windows.first_mut() {
             window.data_directory = Some(data_dir);
         }
     }
+    let mut py_runtime = tauri_plugin_py_runtime::Builder::new()
+        .script(script)
+        .bundle("runtime")
+        // 机器人/CLI 运行器没有 SchedulerRunner，不能让共享调度器在后台认领到点的任务。
+        // Python 侧 Scheduler.start() 会读取该变量并保持调度线程关闭。
+        .env(
+            "DICTASCRIPT_RUNTIME_MODE",
+            if is_cli { "cli" } else if is_robot { "robot" } else { "editor" },
+        );
+    // py-runtime 默认把 Python 进程 cwd 设成脚本/运行时目录；CLI 的 --cwd 要同时作用于 Python 后端，
+    // 否则文件/导出等组件的相对路径仍会落在程序目录里。
+    if let Some(cwd) = cli::python_cwd() {
+        py_runtime = py_runtime.env("DICTASCRIPT_CLI_CWD", cwd);
+    }
     tauri::Builder::default()
-        .plugin(
-            tauri_plugin_py_runtime::Builder::new()
-                .script(script)
-                .bundle("runtime")
-                // 机器人运行器没有 SchedulerRunner，不能让共享调度器在后台认领到点的任务。
-                // Python 侧 Scheduler.start() 会读取该变量并保持调度线程关闭。
-                .env("DICTASCRIPT_RUNTIME_MODE", if is_robot { "robot" } else { "editor" })
-                .build(),
-        )
+        .plugin(py_runtime.build())
+        .setup(move |app| {
+            if is_cli {
+                cli::on_setup(app.handle().clone());
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             app_minimize,
             app_maximize,
@@ -516,7 +557,12 @@ pub fn run() {
             robot_log,
             robot_finished,
             robot_export,
-            reveal_path
+            reveal_path,
+            cli::cli_info,
+            cli::cli_log,
+            cli::cli_prompt,
+            cli::cli_print,
+            cli::cli_finished
         ])
         .build(context)
         .expect("error while building DictaScript")
@@ -536,6 +582,25 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (&app, event);
         });
+}
+
+/// 隐藏窗口里的 WebView2 需要显式关掉后台节流；不覆盖用户已有的 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS。
+fn append_webview2_browser_args() {
+    let extra = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+    let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        Ok(existing) if !existing.trim().is_empty() => {
+            let mut s = existing;
+            for arg in extra.split_whitespace() {
+                if !s.split_whitespace().any(|a| a == arg) {
+                    s.push(' ');
+                    s.push_str(arg);
+                }
+            }
+            s
+        }
+        _ => extra.to_string(),
+    };
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
 }
 
 #[cfg(test)]

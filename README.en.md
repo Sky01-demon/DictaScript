@@ -32,6 +32,54 @@ The desktop UI is currently in Chinese; UI labels below are quoted in Chinese wi
 4. For desktop, browser, or file automation, add the relevant component, configure the target element or path, and click **运行 (Run)** again to debug.
 5. Click **语音助手 (Voice assistant)** in the toolbar to open the bundled assistant. Its default hotkey is `Ctrl+Alt+V`.
 
+### Run from the command line (CLI)
+
+`dicta.exe` in the install directory is the terminal entry point: it waits for completion and returns the exit code; running it with no arguments prints help. Launch the GUI with `DictaScript.exe` (no arguments). Calling `DictaScript.exe ...` directly also works for CLI use (pipes/redirection, Git Bash, scripts); prefer `dicta.exe` in interactive cmd/PowerShell.
+
+Commands and options use English names (AI/script friendly; legacy Chinese aliases remain accepted). See `dicta help` for the full list:
+
+```powershell
+dicta run .\my-flow.rpa.json
+dicta run .\my-flow.rpa.json --var city=Beijing --json
+dicta run .\my-flow.rpa.json --from-node v2 --interactive
+dicta run .\my-flow.rpa.json --step --interactive
+dicta validate .\my-flow.rpa.json --json
+dicta new .\demo.rpa.json --name Demo
+dicta info .\demo.rpa.json
+dicta nodes tree .\demo.rpa.json
+dicta vars add .\demo.rpa.json --name city --type string --default-value Beijing
+dicta undo .\demo.rpa.json
+dicta export-exe .\demo.rpa.json --name MyRobot --out D:\Robots
+dicta schedule list
+dicta schedule create --name Morning --workflow .\demo.rpa.json --type daily --time 09:00
+dicta schedule run <task-id>
+dicta python detect
+dicta ai config
+dicta browser diagnose
+dicta catalog list --category 浏览器
+dicta record .\recorded.rpa.json --duration 5
+dicta voice
+dicta help
+```
+
+Mapping to GUI features:
+
+- `run` (run): `--var` variables, `--from-node` run from node, `--only-node` only this step, `--disable` disabled nodes, `--breakpoint` breakpoints, `--step` step mode (interactive terminal: Enter=next, c=continue, q=stop; Ctrl+C stops the run), `--json` JSON result on stdout (logs/prompts on stderr), `--cwd` working directory (also applies to the Python backend), `--log-file` log file, `--timeout` timeout, `--yes` auto-confirm, `--interactive` terminal prompts for input/confirm/select/form/file-path dialogs (no window; pipe-friendly; password echo disabled on real consoles).
+- `validate` (validate): same rule set as the editor's pre-run validation without executing.
+- `new` / `info` / `export-flow` / `export-exe`: new flow template, flow summary/steps, save/normalize `.rpa.json` (with optional rename), export portable robot EXE folder.
+- `catalog` (catalog): list/search activities and show parameters/defaults/outputs (`catalog show <type>`).
+- `vars` / `elements`: file-level variable and element-library management (add/set/rename/delete/selector; variable rename rewrites `{{refs}}`; element list shows reference counts, `set` updates selector/type, `selector` prints a selector; element delete clears node references; visual picking/re-picking stays in the GUI).
+- `nodes`: file-level node editing with the editor's list model — `list`, `tree` (nested step tree like the GUI list mode, including blocks and unconnected steps), `edges`, `connect`/`disconnect`, `add` (`--after <node>` / `--parent <container> --handle <branch> --index <n>`), `remove`, `set-config`, `rename`, `disable`/`enable`, `layout`.
+- `undo` / `redo` / `history` / `history clear <flow-file>`: every file-changing command (nodes / vars / elements) records the before/after state in `<flow>.history.json` next to the flow (max 50 entries, like the GUI undo stack). Undo/redo refuse when the flow was saved by something else after the last entry; add `--force` to discard those changes. Delete the history file or run `history clear` to drop it.
+- `schedule` (schedule): list/status/create/update/remove/enable/disable/run-now/logs/read-log/clear-logs/reveal-logs; `run` executes the task's flow headlessly with retries, auto-disable and the same run-log archive.
+- `python`: detect interpreter, list/install/uninstall packages (mirrors, upgrade, user-site, requirements), modules directory (optionally open it).
+- `ai`: show/save config, list models, test connection, chat, generate flow (`--out <file>`, `--current <file>`, `--no-inspect`), repair a flow (`ai repair <flow> <problem> --out <file>`).
+- `browser` (browser): start edge/chrome/built-in Chromium (`start`), picker browser (`pick`), diagnose (`diagnose`/`status`).
+- `record` (record): record global desktop input (duration or Enter to stop) and write a runnable flow file.
+- `voice`: launch the bundled voice assistant.
+- Exit codes: `0` success; `1` flow failure/timeout, validation problems, or operation failure; `2` command-line or flow-file error.
+- Legacy `--run-robot <file>` / `--robot <file>` flags remain supported. Canvas/list drag editing, element picking/re-picking, themes and window buttons are inherently visual GUI interactions; the CLI equivalents are file-level operations and terminal interaction.
+
 ## Automation platform
 
 - Visual flow authoring: canvas and list editing (marquee selection on the canvas; Ctrl/⌘ multi-select and batch delete in the list), variables, conditions/loops, breakpoints and step-by-step execution, run logs, and an output panel.
@@ -48,7 +96,7 @@ Located under `desktop-agent/`, this is the Windows desktop floating window bund
 
 ### Bundled vs. standalone desktop assistant
 
-The platform toolbar opens the bundled version (it launches `voice-assistant\DictaScript 语音助手.exe` from the install directory). A separate standalone desktop assistant distribution is maintained in its [own repository](https://github.com/Sky01-demon/DictaScript-VoiceAssistant). Their entry points, default hotkeys, and settings are not shared:
+The platform toolbar opens the bundled version (it launches `voice-assistant\DictaScript voice.exe` from the install directory). A separate standalone desktop assistant distribution is maintained in its [own repository](https://github.com/Sky01-demon/DictaScript-VoiceAssistant). Their entry points, default hotkeys, and settings are not shared:
 
 | Which one | Where to open it | Default voice hotkey | Settings and scripts |
 | --- | --- | --- | --- |

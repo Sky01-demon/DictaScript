@@ -31,6 +31,8 @@ class SchedulerRuntimeMode(unittest.TestCase):
         self.assertTrue(sched_mod.scheduler_enabled({"DICTASCRIPT_RUNTIME_MODE": "editor"}))
         self.assertFalse(sched_mod.scheduler_enabled({"DICTASCRIPT_RUNTIME_MODE": "robot"}))
         self.assertFalse(sched_mod.scheduler_enabled({"DICTASCRIPT_RUNTIME_MODE": "  ROBOT  "}))
+        self.assertFalse(sched_mod.scheduler_enabled({"DICTASCRIPT_RUNTIME_MODE": "cli"}))
+        self.assertFalse(sched_mod.scheduler_enabled({"DICTASCRIPT_RUNTIME_MODE": " CLI "}))
 
     def test_robot_mode_does_not_start_scheduler_thread(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -42,6 +44,18 @@ class SchedulerRuntimeMode(unittest.TestCase):
                 self.assertIsNone(s._thread)
                 self.assertFalse((root / "schedules.json").exists())
                 self.assertEqual(s.status()["running"], [])
+            finally:
+                s.stop()
+
+    def test_cli_mode_does_not_start_scheduler_thread(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            s = self._scheduler(root)
+            try:
+                with mock.patch.dict(os.environ, {"DICTASCRIPT_RUNTIME_MODE": "cli"}):
+                    s.start()
+                self.assertIsNone(s._thread)
+                self.assertFalse((root / "schedules.json").exists())
             finally:
                 s.stop()
 

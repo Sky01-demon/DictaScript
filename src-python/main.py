@@ -46,6 +46,15 @@ from rpa_backend.windows import WindowError  # noqa: E402
 
 STARTED_AT = time.time()
 APP_VERSION = os.environ.get("RPA_BACKEND_VERSION", "0.9.2")
+
+# CLI 的 --cwd：py-runtime 默认把 Python 进程 cwd 设成脚本/运行时目录，
+# 这里按主进程要求切到用户指定目录，让文件等组件的相对路径按 --cwd 解析。
+_cli_cwd = os.environ.get("DICTASCRIPT_CLI_CWD", "").strip()
+if _cli_cwd:
+    try:
+        os.chdir(_cli_cwd)
+    except OSError as _exc:  # noqa: BLE001
+        print(f"[rpa_backend] CLI cwd switch failed: {_exc}", flush=True)
 # Nuitka standalone 不会设置 sys.frozen（那是 PyInstaller 的约定），而是给编译模块注入 __compiled__。
 # 两种都认，界面/日志才能如实显示「Nuitka 加固运行时」还是「venv 脚本」。
 IS_COMPILED = bool(getattr(sys, "frozen", False)) or "__compiled__" in globals()
@@ -1204,9 +1213,16 @@ def browser_external_pick(url: str = "", kind: str = "", timeout_sec: int = 180,
 # ==================== scheduler（定时任务：调度 / 日志 / 重试 / 事件） ====================
 def _sched():
     s = scheduler_mod.scheduler
-    # 兜底：正常由 ready 钩子启动；若命令先到（如测试里手动调用），保证调度线程已启动
+    # 兜底：正常由 ready 钩子启动；若命令先到（如测试里手动调用或 CLI --cli 模式），保证调度线程已启动
     try:
         s.start()
+    except Exception:
+        pass
+    # CLI 运行器不启动调度线程，但定时任务命令仍要读写同一份 schedules.json：
+    # 未加载时先 load()，否则 list 恒为空、create 会把已有任务覆盖掉。
+    try:
+        if not getattr(s, "_loaded", False):
+            s.load()
     except Exception:
         pass
     return s
@@ -1253,9 +1269,9 @@ def scheduler_toggle(id: str, enabled: bool) -> dict | None:
 
 
 @app.command("scheduler.runNow")
-def scheduler_run_now(id: str) -> dict:
+def scheduler_run_now(id: str, attempt: int = 1) -> dict:
     try:
-        return _sched().run_now(id)
+        return _sched().run_now(id, attempt)
     except Exception as exc:
         raise _err(exc)
 

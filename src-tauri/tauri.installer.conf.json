@@ -12,6 +12,7 @@
     "resources": {
       "../src-python/dist/runtime/": "runtime/",
       "../release-voice/DictaScript-Voice/": "voice-assistant/",
+      "../release-tauri/dicta.exe": "dicta.exe",
       "../release-tauri/WebView2Loader.dll": "WebView2Loader.dll",
       "../LICENSE": "LICENSE",
       "../NOTICE": "NOTICE",

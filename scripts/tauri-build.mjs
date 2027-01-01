@@ -241,6 +241,14 @@ fs.copyFileSync(builtExe, outExe);
 try { fs.chmodSync(outExe, 0o755); } catch {}
 console.log(`\n[tauri-build] ✅ 壳产物：${outExe}（${(fs.statSync(outExe).size / 1024 / 1024).toFixed(1)} MB）`);
 
+// 终端 CLI 启动器（dicta.exe / dicta）：主 exe 是 GUI 子系统程序，直接从 PowerShell/cmd 调用时提示符会先返回；
+// 启动器是控制台子系统程序，拉起主 exe 的命令并等待结束、转发输出与退出码。
+const cliName = isWin ? 'dicta.exe' : 'dicta';
+const builtCli = path.join(targetDir, profile, cliName);
+if (!fs.existsSync(builtCli)) fail(`构建结束但找不到 CLI 启动器：${builtCli}`);
+const outCli = path.join(outDir, release ? cliName : (isWin ? 'dicta-debug.exe' : 'dicta-debug'));
+fs.copyFileSync(builtCli, outCli);
+console.log(`[tauri-build] ✅ CLI 启动器：${outCli}（${(fs.statSync(outCli).size / 1024).toFixed(0)} KB）`);
 
 // Rust GNU 工具链下 webview2-com 以动态库方式加载 WebView2Loader.dll（MSVC 才是静态链接）；
 // cargo 会把该 DLL 放到 target/<profile>/，收集产物时必须一起带走，否则 release exe 启动会报
