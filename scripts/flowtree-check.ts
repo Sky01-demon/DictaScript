@@ -674,6 +674,108 @@ async function main() {
       !run.error && run.order.join(',') === 'start,c,t,tail',
       `error=${run.error?.message || 'none'} order=${run.order.join(',')}`);
   }
+
+  // ─────────────────── 单节点运行契约（onlyNodeId） ───────────────────
+  console.log('\n[12] 单节点运行契约（onlyNodeId）');
+  {
+    // 复用 runOrder；节点用已注册且无外部副作用的 system.log，MARK_ 日志用于核对实际执行面。
+    const logNode = (id: string, disabled = false) => node(id, 'system.log', { message: `MARK_${id}` }, disabled);
+    const runLog = async (nodes: Node[], edges: Edge[], opts: any = {}) => {
+      const logs: string[] = [];
+      const r = await runOrder(nodes, edges, {
+        ...opts,
+        onLog: (_level: string, message: string) => logs.push(String(message)),
+      });
+      return { ...r, logs };
+    };
+    const marks = (logs: string[]) => logs.filter(m => m.startsWith('MARK_'));
+    const skipLogged = (logs: string[], label: string) =>
+      logs.some(m => m.includes('已跳过') && m.includes(label));
+    const baseNodes = () => [node('start', 'start'), logNode('a'), logNode('b'), logNode('c'), logNode('d')];
+    const baseEdges = () => [edge('start', 'a'), edge('a', 'b'), edge('b', 'c'), edge('c', 'd')];
+
+    const normal = await runLog(baseNodes(), baseEdges());
+    check('普通运行对照：完整执行 start,a,b,c,d',
+      !normal.error && normal.order.join(',') === 'start,a,b,c,d'
+        && marks(normal.logs).join(',') === 'MARK_a,MARK_b,MARK_c,MARK_d',
+      `error=${normal.error?.message || 'none'} order=${normal.order.join(',')} marks=${marks(normal.logs).join(',')}`);
+
+    const undefinedOnly = await runLog(baseNodes(), baseEdges(), { onlyNodeId: undefined });
+    check('onlyNodeId 为 undefined 时仍按普通运行完整执行',
+      !undefinedOnly.error && undefinedOnly.order.join(',') === 'start,a,b,c,d'
+        && marks(undefinedOnly.logs).join(',') === 'MARK_a,MARK_b,MARK_c,MARK_d',
+      `error=${undefinedOnly.error?.message || 'none'} order=${undefinedOnly.order.join(',')} marks=${marks(undefinedOnly.logs).join(',')}`);
+
+    const fromB = await runLog(baseNodes(), baseEdges(), { startNodeId: 'b' });
+    check('从此处运行对照：从 b 开始并继续下游 c,d',
+      !fromB.error && fromB.order.join(',') === 'b,c,d'
+        && marks(fromB.logs).join(',') === 'MARK_b,MARK_c,MARK_d',
+      `error=${fromB.error?.message || 'none'} order=${fromB.order.join(',')} marks=${marks(fromB.logs).join(',')}`);
+
+    const onlyB = await runLog(baseNodes(), baseEdges(), { onlyNodeId: 'b' });
+    check('只传 onlyNodeId（清单/画布菜单真实参数）：只执行 b，隔离上下游',
+      !onlyB.error && onlyB.order.join(',') === 'b'
+        && marks(onlyB.logs).join(',') === 'MARK_b'
+        && !onlyB.order.includes('start') && !onlyB.order.includes('a')
+        && !onlyB.order.includes('c') && !onlyB.order.includes('d'),
+      `error=${onlyB.error?.message || 'none'} order=${onlyB.order.join(',')} marks=${marks(onlyB.logs).join(',')}`);
+
+    const both = await runLog(baseNodes(), baseEdges(), { startNodeId: 'a', onlyNodeId: 'b' });
+    check('同时传入时 onlyNodeId 优先于 startNodeId',
+      !both.error && both.order.join(',') === 'b' && marks(both.logs).join(',') === 'MARK_b',
+      `error=${both.error?.message || 'none'} order=${both.order.join(',')} marks=${marks(both.logs).join(',')}`);
+
+    const missingStart = await runLog(baseNodes(), baseEdges(), { startNodeId: 'ghost-start', onlyNodeId: 'b' });
+    check('onlyNodeId 独立入口不因被忽略的 startNodeId 缺失而报错',
+      !missingStart.error && missingStart.order.join(',') === 'b' && marks(missingStart.logs).join(',') === 'MARK_b',
+      `error=${missingStart.error?.message || 'none'} order=${missingStart.order.join(',')} marks=${marks(missingStart.logs).join(',')}`);
+
+    const missingTarget = await runLog(baseNodes(), baseEdges(), { onlyNodeId: 'ghost-node' });
+    check('onlyNodeId 目标不存在时明确报错且不运行任何节点',
+      !!missingTarget.error && /指定的单节点不存在/.test(String(missingTarget.error.message))
+        && missingTarget.order.length === 0 && marks(missingTarget.logs).length === 0,
+      `error=${missingTarget.error?.message || 'none'} order=${missingTarget.order.join(',')} marks=${marks(missingTarget.logs).join(',')}`);
+
+    const emptyTarget = await runLog(baseNodes(), baseEdges(), { onlyNodeId: '' });
+    check('显式传入空字符串 onlyNodeId：与不存在目标同样拒绝且不运行任何节点',
+      !!emptyTarget.error && /指定的单节点不存在/.test(String(emptyTarget.error.message))
+        && emptyTarget.order.length === 0 && marks(emptyTarget.logs).length === 0,
+      `error=${emptyTarget.error?.message || 'none'} order=${emptyTarget.order.join(',')} marks=${marks(emptyTarget.logs).join(',')}`);
+
+    const disconnectedNodes = [node('start', 'start'), logNode('a'), logNode('orphan1'), logNode('orphan2')];
+    const disconnectedEdges = [edge('start', 'a'), edge('orphan1', 'orphan2')];
+    const orphan = await runLog(disconnectedNodes, disconnectedEdges, { onlyNodeId: 'orphan1' });
+    check('断开但存在的目标只执行自身，不沿上游开始或下游扩散',
+      !orphan.error && orphan.order.join(',') === 'orphan1' && marks(orphan.logs).join(',') === 'MARK_orphan1',
+      `error=${orphan.error?.message || 'none'} order=${orphan.order.join(',')} marks=${marks(orphan.logs).join(',')}`);
+
+    const disabledSavedNodes = [node('start', 'start'), logNode('a'), logNode('b', true), logNode('c')];
+    const disabledSavedEdges = [edge('start', 'a'), edge('a', 'b'), edge('b', 'c')];
+    const savedSkip = await runLog(disabledSavedNodes, disabledSavedEdges, { onlyNodeId: 'b' });
+    check('onlyNodeId 指向已保存禁用的目标：只提示跳过，不向下游扩散',
+      !savedSkip.error && savedSkip.order.length === 0 && marks(savedSkip.logs).length === 0
+        && skipLogged(savedSkip.logs, 'b'),
+      `error=${savedSkip.error?.message || 'none'} order=${savedSkip.order.join(',')} marks=${marks(savedSkip.logs).join(',')} logs=${savedSkip.logs.join(' | ')}`);
+
+    const tempSkip = await runLog(baseNodes(), baseEdges(), {
+      onlyNodeId: 'b', disabledNodeIds: new Set(['b']),
+    });
+    check('onlyNodeId 指向本次临时禁用的目标：只提示跳过，不执行其他节点',
+      !tempSkip.error && tempSkip.order.length === 0 && marks(tempSkip.logs).length === 0
+        && skipLogged(tempSkip.logs, 'b'),
+      `error=${tempSkip.error?.message || 'none'} order=${tempSkip.order.join(',')} marks=${marks(tempSkip.logs).join(',')} logs=${tempSkip.logs.join(' | ')}`);
+
+    const loopNodes = [
+      node('start', 'start'), node('loop', 'flow.for', { count: '2' }, true),
+      logNode('body'), logNode('after'),
+    ];
+    const loopEdges = [edge('start', 'loop'), edge('loop', 'body', 'loop'), edge('loop', 'after', 'done')];
+    const loopSkip = await runLog(loopNodes, loopEdges, { onlyNodeId: 'loop' });
+    check('onlyNodeId 指向禁用的容器目标：不执行块内或 done 后续节点',
+      !loopSkip.error && loopSkip.order.length === 0 && marks(loopSkip.logs).length === 0
+        && skipLogged(loopSkip.logs, 'loop'),
+      `error=${loopSkip.error?.message || 'none'} order=${loopSkip.order.join(',')} marks=${marks(loopSkip.logs).join(',')} logs=${loopSkip.logs.join(' | ')}`);
+  }
 }
 
 main().then(() => {

@@ -168,7 +168,9 @@ const StepRow: React.FC<{
   ];
   const onMenu: MenuProps['onClick'] = ({ key, domEvent }) => {
     domEvent.stopPropagation();
-    if (key === 'move-up') ctx.onMove(step.id, -1);
+    if (key === 'run-from') ctx.onRunFrom(step.id);
+    else if (key === 'run-only') ctx.onRunOnly(step.id);
+    else if (key === 'move-up') ctx.onMove(step.id, -1);
     else if (key === 'move-down') ctx.onMove(step.id, 1);
     else if (key === 'rename') ctx.onRename(step.id);
     else if (key === 'copy') ctx.onCopy(step.id);
