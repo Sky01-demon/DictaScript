@@ -35,8 +35,8 @@ jobs:
       - name: FlowTree checks
         run: node scripts/run-flowtree-check.mjs
 
-      - name: macOS bundle unit tests (commands mocked)
-        run: node --test scripts/tests/macos-bundle.test.mjs
+      - name: Build script unit tests (commands mocked)
+        run: node --test scripts/tests/macos-bundle.test.mjs scripts/tests/tauri-test.test.mjs
 
       - uses: actions/setup-python@v5
         with:
@@ -44,3 +44,27 @@ jobs:
 
       - name: Python syntax compile
         run: python -m compileall -q src-python desktop-agent scripts
+
+      - name: macOS input and clipboard tests (mocked)
+        run: python -m unittest discover -s src-python/tests -p "test_macos_headless.py" -v
+
+  # Mocked tests only: no window, no keyboard or mouse events, no clipboard access.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build script unit tests (commands mocked)
+        run: node --test scripts/tests/macos-bundle.test.mjs scripts/tests/tauri-test.test.mjs
+
+      - name: macOS input and clipboard tests (mocked)
+        run: python -m unittest discover -s src-python/tests -p "test_macos_headless.py" -v
