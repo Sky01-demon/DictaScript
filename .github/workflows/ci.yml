@@ -38,6 +38,9 @@ jobs:
       - name: Build script unit tests (commands mocked)
         run: node --test scripts/tests/macos-bundle.test.mjs scripts/tests/tauri-test.test.mjs
 
+      - name: CLI runner checks
+        run: node scripts/run-cli-check.mjs
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

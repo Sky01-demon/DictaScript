@@ -11,6 +11,7 @@
  * 绝不让流程挂在一个永远不出现的弹窗上。
  */
 import { useSyncExternalStore } from 'react';
+import { terminalForm, terminalInput, terminalSelect, type TerminalIo } from '../cli/dialogs';
 
 export type DialogFieldType = 'text' | 'password' | 'number' | 'textarea' | 'select' | 'checkbox';
 
@@ -156,6 +157,26 @@ export function parseDialogOptions(raw: unknown): string[] {
 
 let queue: DialogRequest[] = [];
 let hostMounted = false;
+/** CLI `--交互`：不挂载界面宿主，弹窗类组件改在终端里提示输入/选择/表单 */
+let cliTerminalDialogs = false;
+
+export function setCliTerminalDialogs(enabled: boolean): void {
+  cliTerminalDialogs = !!enabled;
+}
+
+function cliIo(): TerminalIo | null {
+  if (!cliTerminalDialogs) return null;
+  const cli = (window as any).rpaNext?.cli;
+  if (!cli?.prompt) return null;
+  return {
+    prompt: (text, opts) => cli.prompt(text, !!opts?.secret),
+    print: (text) => {
+      try {
+        void cli.print?.(text);
+      } catch { /* 忽略输出失败 */ }
+    },
+  };
+}
 let snapshot: DialogRequest | null = null;
 const listeners = new Set<() => void>();
 
@@ -179,7 +200,7 @@ export function setDialogHostMounted(mounted: boolean) {
 }
 
 export function isDialogHostMounted(): boolean {
-  return hostMounted;
+  return hostMounted || cliTerminalDialogs;
 }
 
 function enqueue(request: Omit<DialogRequest, 'id' | 'resolve'>): Promise<DialogResult> {
@@ -204,22 +225,37 @@ export function settleDialog(id: string, result: DialogResult): void {
 
 // ==================== 组件用的三个入口 ====================
 
-export function requestInput(opts: {
+export async function requestInput(opts: {
   title: string; message?: string; inputType?: 'text' | 'password' | 'textarea';
   defaultValue?: string; required?: boolean; width?: number;
 }): Promise<DialogResult & { value: string }> {
+  const io = !hostMounted ? cliIo() : null;
+  if (io) {
+    const res = await terminalInput(io, opts);
+    return { ok: res.ok, value: res.value, values: null };
+  }
   return enqueue({ kind: 'input', ...opts }).then((r) => ({ ...r, value: r.value ?? '' }));
 }
 
-export function requestSelect(opts: {
+export async function requestSelect(opts: {
   title: string; message?: string; options: string[]; multiple?: boolean; width?: number;
 }): Promise<DialogResult> {
+  const io = !hostMounted ? cliIo() : null;
+  if (io) {
+    const res = await terminalSelect(io, opts);
+    return { ok: res.ok, value: res.value, values: null };
+  }
   return enqueue({ kind: 'select', ...opts });
 }
 
-export function requestForm(opts: {
+export async function requestForm(opts: {
   title: string; fields: DialogField[]; width?: number;
 }): Promise<DialogResult> {
+  const io = !hostMounted ? cliIo() : null;
+  if (io) {
+    const res = await terminalForm(io, { title: opts.title, fields: opts.fields });
+    return { ok: res.ok, values: res.values };
+  }
   return enqueue({ kind: 'form', ...opts });
 }
 
@@ -254,7 +290,14 @@ export function getToasts(): ToastNotice[] {
 
 /** 弹一条会自动消失的提示；秒数到点自动移除（流程不等待它） */
 export function pushToast(type: ToastNotice['type'], message: string, seconds = 3): boolean {
-  if (!hostMounted) return false;
+  if (!hostMounted) {
+    const io = cliIo();
+    if (io) {
+      io.print(`🔔 ${message}`);
+      return true;
+    }
+    return false;
+  }
   const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   toasts = [...toasts, { id, type, message }];
   emitToasts();

@@ -128,6 +128,7 @@ for (const name of ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.ico']) {
 
 // ---------- 1. 前置产物检查 ----------
 const releaseExe = path.join(repo, 'release-tauri', 'DictaScript.exe');
+const cliWrapper = path.join(repo, 'release-tauri', 'dicta.exe');
 const wvLoader = path.join(repo, 'release-tauri', 'WebView2Loader.dll');
 const runtimeExe = path.join(repo, 'src-python', 'dist', 'runtime', 'runtime.exe');
 const voiceExe = path.join(repo, 'release-voice', 'DictaScript-Voice', 'DictaScript 语音助手.exe');
@@ -139,7 +140,7 @@ if (!skipBuild) {
   if (!full) buildArgs.push('--skip-py');
   run(process.execPath, buildArgs, { env: process.env });
 }
-for (const [label, p] of [['release 壳', releaseExe], ['WebView2Loader.dll', wvLoader], ['加固运行时', runtimeExe], ['语音助手', voiceExe], ['便携语音助手', portableVoice]]) {
+for (const [label, p] of [['release 壳', releaseExe], ['CLI 启动器', cliWrapper], ['WebView2Loader.dll', wvLoader], ['加固运行时', runtimeExe], ['语音助手', voiceExe], ['便携语音助手', portableVoice]]) {
   if (!fs.existsSync(p)) fail(`缺少前置产物 ${label}：${p}\n请先运行 node scripts/tauri-build.mjs --release（或去掉 --skip-build）`);
 }
 if (!fs.readFileSync(voiceExe).equals(fs.readFileSync(portableVoice))) fail('便携版与待安装的语音助手不一致，请重新构建。');

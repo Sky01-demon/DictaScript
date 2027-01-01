@@ -44,12 +44,12 @@ class SchedulerError(Exception):
 def scheduler_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """当前运行模式是否允许启动调度线程。
 
-    机器人运行器没有 SchedulerRunner 接收 run 事件，后台调度器只会认领任务而无人执行，
+    机器人/CLI 运行器没有 SchedulerRunner 接收 run 事件，后台调度器只会认领任务而无人执行，
     因此必须保持关闭。未设置环境变量时按编辑器模式处理，保持既有调用方行为不变。
     """
     source = os.environ if env is None else env
     mode = str(source.get(RUNTIME_MODE_ENV, "editor") or "editor").strip().lower()
-    return mode != "robot"
+    return mode not in ("robot", "cli")
 
 
 def iso_now(ts: Optional[float] = None) -> str:
@@ -715,14 +715,23 @@ class Scheduler:
             "trigger": trigger,
             "title": task.get("name", ""),
         })
-        return {"success": True, "message": f"已触发第 {session['attempt']}/{total} 次尝试"}
+        return {
+            "success": True,
+            "message": f"已触发第 {session['attempt']}/{total} 次尝试",
+            "runId": session["runId"],
+            "attempt": session["attempt"],
+            "totalAttempts": total,
+        }
 
-    def run_now(self, task_id: str) -> dict:
+    def run_now(self, task_id: str, attempt: int = 1) -> dict:
         with self.lock:
             task = self._find(task_id)
             if task is None:
                 return {"success": False, "message": "任务不存在"}
-            return self._trigger(task, 1, "手动运行")
+            retry_times = max(0, int(task.get("retryTimes") or 0))
+            # 与 GUI 调度器一致：尝试次数不能超过 retryTimes + 1
+            attempt = min(max(1, int(attempt or 1)), retry_times + 1)
+            return self._trigger(task, attempt, "手动运行")
 
     def run_source(self, run_id: str) -> Optional[dict]:
         with self.lock:

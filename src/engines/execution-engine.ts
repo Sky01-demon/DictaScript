@@ -323,6 +323,8 @@ export class WorkflowEngine {
       options.onBreakpointHit?.(nodeId);
       options.onLog?.('info', `⏸️ ${options.breakpoints?.has(nodeId) ? '断点命中' : '单步执行'}: ${exeNode.label}`, nodeId);
       await this.waitForStep();
+      // 停止（GUI 停止按钮 / CLI 断点提示按 q）也会解开单步等待：停住的这一步还没执行，不能照样跑
+      if (this.stopRequested || this.abortController?.signal.aborted) throw new Error('STOP_REQUESTED');
     }
 
     // Notify node start
