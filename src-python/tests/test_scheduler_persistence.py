@@ -70,22 +70,33 @@ class SchedulerPersistenceTests(unittest.TestCase):
 
         return mock.patch.object(sched_mod.os, "replace", side_effect=fake_replace)
 
+    def _listing(self):
+        return sorted(os.listdir(self.root))
+
+    def _assert_persist_error(self, exc) -> None:
+        self.assertEqual(exc.code, "scheduler_persist_failed")
+        self.assertIn("原任务设置仍然有效", exc.message)
+        self.assertNotIn("当前内存", exc.message)
+        self.assertNotIn(str(self.root), exc.message)
+
     def test_toggle_disable_persist_failure_rolls_back_and_reloads_enabled(self) -> None:
         task = self.sched.create(self._task(name="停用落盘失败"))
         tid = task["id"]
         disk_before = self._disk_tasks()
         next_before = dict(self.sched.next_fire)
         updated_before = len(self._events("updated"))
+        entries_before = self._listing()
         with self._fail_store_replace():
             with self.assertRaises(sched_mod.SchedulerError) as ctx:
                 self.sched.toggle(tid, False)
-        self.assertEqual(ctx.exception.code, "scheduler_persist_failed")
-        self.assertNotIn(str(self.root), ctx.exception.message)
+        self._assert_persist_error(ctx.exception)
         self.assertTrue(next(x for x in self.sched.list_tasks() if x["id"] == tid)["enabled"])
         self.assertEqual(self.sched.next_fire, next_before)
         self.assertEqual(self._disk_tasks(), disk_before)
         self.assertEqual(len(self._events("updated")), updated_before)
-        self.assertFalse(os.path.exists(self.store + ".tmp"))
+        self.assertEqual(self._listing(), entries_before)
+        # 失败后立刻重载：磁盘原有配置仍然启用
+        self.assertTrue(self._new_scheduler().list_tasks()[0]["enabled"])
         # 解除故障后正常停用并重载确认已落盘
         off = self.sched.toggle(tid, False)
         self.assertFalse(off["enabled"])
@@ -98,15 +109,17 @@ class SchedulerPersistenceTests(unittest.TestCase):
         next_before = dict(self.sched.next_fire)
         disk_before = self._disk_tasks()
         updated_before = len(self._events("updated"))
+        entries_before = self._listing()
 
         with self._fail_store_replace():
-            with self.assertRaises(sched_mod.SchedulerError):
+            with self.assertRaises(sched_mod.SchedulerError) as ctx:
                 self.sched.create(self._task(name="不应出现"))
+            self._assert_persist_error(ctx.exception)
             self.assertEqual(self.sched.list_tasks(), tasks_before)
             self.assertEqual(self.sched.next_fire, next_before)
             self.assertEqual(self._disk_tasks(), disk_before)
             self.assertEqual(len(self._events("updated")), updated_before)
-            self.assertFalse(os.path.exists(self.store + ".tmp"))
+            self.assertEqual(self._listing(), entries_before)
 
             with self.assertRaises(sched_mod.SchedulerError):
                 self.sched.update(tid, {"name": "不应改名", "minutes": 5})
@@ -114,12 +127,13 @@ class SchedulerPersistenceTests(unittest.TestCase):
             self.assertEqual(self.sched.next_fire, next_before)
             self.assertEqual(self._disk_tasks(), disk_before)
             self.assertEqual(len(self._events("updated")), updated_before)
-            self.assertFalse(os.path.exists(self.store + ".tmp"))
+            self.assertEqual(self._listing(), entries_before)
 
             tdir = self.root / "schedule-logs" / tid
             tdir.mkdir(parents=True, exist_ok=True)
             marker = tdir / "keep.log"
             marker.write_text("KEEP", encoding="utf-8")
+            entries_before_remove = self._listing()
             with self.assertRaises(sched_mod.SchedulerError):
                 self.sched.remove(tid)
             self.assertIn(tid, [x["id"] for x in self.sched.list_tasks()])
@@ -127,13 +141,78 @@ class SchedulerPersistenceTests(unittest.TestCase):
             self.assertEqual(self._disk_tasks(), disk_before)
             self.assertEqual(len(self._events("updated")), updated_before)
             self.assertTrue(marker.is_file(), "保存失败时日志目录被提前清理")
-            self.assertFalse(os.path.exists(self.store + ".tmp"))
+            self.assertEqual(self._listing(), entries_before_remove)
 
+        # 失败后立刻重载，磁盘配置仍是原任务
+        self.assertEqual(self._new_scheduler().list_tasks(), tasks_before)
         # 成功删除后才清日志目录
         ok = self.sched.remove(tid)
         self.assertTrue(ok["success"])
         self.assertNotIn(tid, [x["id"] for x in self.sched.list_tasks()])
         self.assertFalse(tdir.exists())
+
+    def test_toggle_persist_failure_preserves_pending_retry(self) -> None:
+        task = self.sched.create(self._task(name="保留重试", retryTimes=1, retryIntervalSeconds=30))
+        tid = task["id"]
+        self.assertTrue(self.sched.run_now(tid)["success"])
+        run_id = [e["data"] for e in self._events("run")][-1]["runId"]
+        self.assertTrue(self.sched.finish_run(run_id, False, "步骤失败", now=time.time() + 1)["success"])
+        retry_before = dict(self.sched.retry_due)
+        next_before = dict(self.sched.next_fire)
+        self.assertIn(tid, retry_before)
+        updated_before = len(self._events("updated"))
+        entries_before = self._listing()
+
+        with self._fail_store_replace():
+            with self.assertRaises(sched_mod.SchedulerError) as ctx:
+                self.sched.toggle(tid, False)
+        self._assert_persist_error(ctx.exception)
+        self.assertEqual(self.sched.retry_due, retry_before)
+        self.assertEqual(self.sched.next_fire, next_before)
+        self.assertTrue(next(x for x in self.sched.list_tasks() if x["id"] == tid)["enabled"])
+        self.assertEqual(len(self._events("updated")), updated_before)
+        self.assertEqual(self._listing(), entries_before)
+        self.assertIn(tid, self.sched.status()["pendingRetries"])
+
+    def test_persist_failure_preserves_preexisting_tmp_and_removes_only_own_temp(self) -> None:
+        task = self.sched.create(self._task(name="已有临时文件"))
+        tid = task["id"]
+        legacy_tmp = Path(self.store + ".tmp")
+        legacy_tmp.write_text("PRE-EXISTING", encoding="utf-8")
+        entries_before = self._listing()
+
+        # 本次临时文件尚未创建时失败：不能误删同名的既有 .tmp
+        with mock.patch.object(sched_mod.tempfile, "mkstemp", side_effect=OSError(28, "simulated open failure")):
+            with self.assertRaises(sched_mod.SchedulerError) as ctx:
+                self.sched.toggle(tid, False)
+        self._assert_persist_error(ctx.exception)
+        self.assertEqual(legacy_tmp.read_text(encoding="utf-8"), "PRE-EXISTING")
+        self.assertEqual(self._listing(), entries_before)
+        self.assertTrue(next(x for x in self.sched.list_tasks() if x["id"] == tid)["enabled"])
+
+        # 写入后失败：只清理本次创建的唯一临时文件
+        with mock.patch.object(sched_mod.json, "dump", side_effect=OSError(28, "simulated write failure")):
+            with self.assertRaises(sched_mod.SchedulerError) as ctx:
+                self.sched.toggle(tid, False)
+        self._assert_persist_error(ctx.exception)
+        self.assertEqual(legacy_tmp.read_text(encoding="utf-8"), "PRE-EXISTING")
+        self.assertEqual(self._listing(), entries_before)
+        self.assertTrue(next(x for x in self.sched.list_tasks() if x["id"] == tid)["enabled"])
+
+        # 替换失败：只清理本次创建的唯一临时文件，不触碰既有 .tmp
+        with self._fail_store_replace():
+            with self.assertRaises(sched_mod.SchedulerError) as ctx:
+                self.sched.toggle(tid, False)
+        self._assert_persist_error(ctx.exception)
+        self.assertEqual(legacy_tmp.read_text(encoding="utf-8"), "PRE-EXISTING")
+        self.assertEqual(self._listing(), entries_before)
+        self.assertTrue(next(x for x in self.sched.list_tasks() if x["id"] == tid)["enabled"])
+
+        # 成功保存也保留既有 .tmp，且目录中没有本次临时文件残留
+        off = self.sched.toggle(tid, False)
+        self.assertFalse(off["enabled"])
+        self.assertEqual(legacy_tmp.read_text(encoding="utf-8"), "PRE-EXISTING")
+        self.assertEqual(self._listing(), entries_before)
 
     def test_expired_once_nested_schedule_persist_failure_rolls_back(self) -> None:
         # create 过期 once：_schedule_one 自动停用必须与本次 create 一起原子提交
@@ -141,13 +220,15 @@ class SchedulerPersistenceTests(unittest.TestCase):
         before_tasks = self.sched.list_tasks()
         disk_before = self._disk_tasks()
         updated_before = len(self._events("updated"))
+        entries_before = self._listing()
         with self._fail_store_replace():
-            with self.assertRaises(sched_mod.SchedulerError):
+            with self.assertRaises(sched_mod.SchedulerError) as ctx:
                 self.sched.create(self._task(name="过期一次", type="once", fireAt=past))
+        self._assert_persist_error(ctx.exception)
         self.assertEqual(self.sched.list_tasks(), before_tasks)
         self.assertEqual(self._disk_tasks(), disk_before)
         self.assertEqual(len(self._events("updated")), updated_before)
-        self.assertFalse(os.path.exists(self.store + ".tmp"))
+        self.assertEqual(self._listing(), entries_before)
 
         # toggle 启用已过期 once：嵌套自动停用失败时恢复原来的 disabled 状态
         once = self.sched.create(self._task(name="过期一次2", type="once", fireAt=past, enabled=False))
@@ -156,13 +237,14 @@ class SchedulerPersistenceTests(unittest.TestCase):
         before_tasks = self.sched.list_tasks()
         disk_before = self._disk_tasks()
         updated_before = len(self._events("updated"))
+        entries_before = self._listing()
         with self._fail_store_replace():
             with self.assertRaises(sched_mod.SchedulerError):
                 self.sched.toggle(tid, True)
         self.assertEqual(self.sched.list_tasks(), before_tasks)
         self.assertEqual(self._disk_tasks(), disk_before)
         self.assertEqual(len(self._events("updated")), updated_before)
-        self.assertFalse(os.path.exists(self.store + ".tmp"))
+        self.assertEqual(self._listing(), entries_before)
 
     def test_expired_once_nested_schedule_success_saves_once(self) -> None:
         past = sched_mod.iso_now(time.time() - 3600)
@@ -226,15 +308,18 @@ class SchedulerPersistenceTests(unittest.TestCase):
     def test_normal_crud_roundtrip_and_temp_cleanup(self) -> None:
         t = self.sched.create(self._task(name="正常任务"))
         tid = t["id"]
-        self.assertFalse(os.path.exists(self.store + ".tmp"))
+        entries_before = self._listing()
         self.sched.update(tid, {"name": "改名", "minutes": 5})
+        self.assertEqual(self._listing(), entries_before)
         self.sched.toggle(tid, False)
         self.assertFalse(self._new_scheduler().list_tasks()[0]["enabled"])
+        self.assertEqual(self._listing(), entries_before)
         self.sched.toggle(tid, True)
         self.assertTrue(self._new_scheduler().list_tasks()[0]["enabled"])
+        self.assertEqual(self._listing(), entries_before)
         self.sched.remove(tid)
         self.assertEqual(self._new_scheduler().list_tasks(), [])
-        self.assertFalse(os.path.exists(self.store + ".tmp"))
+        self.assertEqual(self._listing(), entries_before)
 
 
 if __name__ == "__main__":
